@@ -1,0 +1,111 @@
+# Rabiscaria — Jogo Online Multiplayer de Desenho e Adivinhação
+
+**Rabiscaria** é um jogo multiplayer online em tempo real de desenho rápido e adivinhação desenvolvido do zero com identidade visual de ateliê brasileiro, servidor autoritativo e ampla personalização.
+
+- **Repositório GitHub:** [https://github.com/josehenrique007/rabiscaria](https://github.com/josehenrique007/rabiscaria)
+
+---
+
+## Principais Funcionalidades
+
+1. **Identidade Simples e Segura (`Nome#001`)**
+   - Acesso imediato sem necessidade de cadastro de e-mail ou senha.
+   - Validação de unicidade no servidor (`José#001`), sugestão automática de tags disponíveis, 12 avatares ilustrados em SVG, molduras desbloqueáveis e token assinado via HMAC-SHA256 salvo no navegador.
+
+2. **Multiplayer Real em Tempo Real (Socket.IO + Node.js)**
+   - Salas **Públicas** (com listagem global em tempo real e Entrada Rápida) e **Privadas** (código exclusivo e link direto `?room=CODIGO`).
+   - Sistema completo de Lobby, prontidão, **Espectadores**, transferência automática de anfitrião, votação de expulsão (*vote-kick*) e reconexão automática com recuperação do estado da partida e dos traços.
+
+3. **9 Modos de Jogo + Rotação Automática + Laboratório de Regras**
+   - **Clássico**, **Modo Equipes** (Coral vs Turquesa com placar individual e coletivo), **Palavra Proibida** (restrições automáticas de cores, formas e ferramentas validadas no servidor), **Desafio Relâmpago**, **Desenho às Cegas**, **Todos Desenham**, **Sobrevivência**, **Telefone sem Fio** e **Desafio de Interpretação**.
+   - **Laboratório de Regras:** mutadores combináveis (apenas 3 cores, 25s, pincel de tamanho aleatório, sem borracha, quadro espelhado, mistura dupla de temas e palavras extremas).
+
+4. **Quadro de Desenho Avançado (HTML5 Canvas)**
+   - Lápis, 4 estilos de pincel (redondo, marcador, caligráfico e spray), borracha, limpeza de área, balde de tinta (*flood fill*), linha reta, retângulo, círculo, conta-gotas, controle de espessura e opacidade, zoom, movimentação (*pan*), desfazer/refazer, paletas personalizadas salvas e cursor remoto sincronizado.
+   - Suporte unificado via `PointerEvents` para mouse, telas *touch* e canetas digitais.
+
+5. **25 Categorias Oficiais + Estúdio de Pacotes de Palavras**
+   - Banco estruturado em 25 categorias e 4 níveis de dificuldade (`Fácil`, `Médio`, `Difícil`, `Extremo` + `Aleatória`).
+   - Validador inteligente em português no servidor: normaliza maiúsculas/minúsculas, acentuação, singular/plural e sinônimos cadastrados sem expor a palavra secreta ao cliente.
+   - Criação, edição, importação/exportação JSON, compartilhamento, curtidas e denúncia/moderação de pacotes da comunidade.
+
+6. **Replay Vetorial Rápido, Galeria, Perfil, Amigos & Eventos**
+   - Reprodução traço por traço (`1x`, `2x`, `4x`, `8x`), barra de progresso, votação em 5 categorias e download em PNG.
+   - Progressão com XP, níveis, 9 conquistas, medalhas cosméticas, histórico de partidas, lista de amigos com status online, convites para salas e grupos permanentes.
+   - **Palavra Secreta do Dia**, desafios diários, torneios semanais e rankings Semanal, Mensal e Geral.
+
+7. **Aba Independente de Configurações & 6 Temas Visuais Completos**
+   - 6 estilos completos de interface: **Clássico Ateliê**, **Retrô 90s**, **Minimalista Suíço**, **Colorido Risografia**, **Noturno Nanquim** e **Papel & Lápis**.
+   - Controles de escala, tipografia, áudio sintetizado via Web Audio API, atalhos editáveis, alto contraste e filtros para daltonismo (*Protanopia*, *Deuteranopia*, *Tritanopia*).
+
+---
+
+## Arquitetura do Projeto
+
+```text
+rabiscaria/
+├── api/server.ts                 # Função Node.js Fluid Compute para Vercel (REST + WebSockets)
+├── prisma/schema.prisma          # Modelagem relacional PostgreSQL com Prisma ORM
+├── shared/                       # Tipos, constantes, temas e banco de 25 categorias
+├── server/
+│   ├── index.ts                  # Servidor HTTP unificado (Express + Socket.IO)
+│   ├── standalone.ts             # Entrada standalone Node.js / Docker
+│   ├── routes/apiRouter.ts       # API REST (/api/*) + métricas Vercel
+│   ├── services/                 # RoomManager, WordValidator, ProgressionService
+│   └── storage/                  # Repositório Prisma/PostgreSQL + Redis/Blob fallback
+├── src/
+│   ├── components/               # Componentes React + CSS Modules + Canvas + Replay
+│   ├── services/                 # Cliente REST, Socket.IO, Web Audio, Preferências
+│   └── styles/                   # Design Tokens e 6 Temas Visuais
+└── tests/multiplayer.test.ts     # Testes automatizados de integração multiplayer e banco
+```
+
+---
+
+## Instalação e Execução Local
+
+### Pré-requisitos
+- **Node.js 22+**
+- **Docker** (opcional, recomendado para subir PostgreSQL 16 e Redis 7 em um comando)
+
+### 1. Configurar variáveis de ambiente e dependências
+
+```bash
+cp .env.example .env
+npm install
+```
+
+### 2. Subir PostgreSQL e Redis (via Docker Compose) e sincronizar o Prisma
+
+```bash
+docker compose up -d
+npx prisma generate
+npx prisma db push
+```
+
+*(Caso execute sem PostgreSQL local ativo, o repositório utiliza automaticamente persistência local durável em arquivo JSON para desenvolvimento imediato.)*
+
+### 3. Iniciar Frontend e Backend em modo desenvolvimento
+
+```bash
+npm run dev
+```
+
+- Frontend Vite: `http://localhost:5173`
+- Servidor REST + Socket.IO: `http://localhost:3001`
+
+### 4. Executar Testes Automatizados e Verificação de Tipos
+
+```bash
+npm run typecheck
+npm test
+npm run build
+```
+
+---
+
+## Publicação na Internet (Vercel + PostgreSQL)
+
+1. Conecte o repositório GitHub a um projeto na **Vercel** (o arquivo `vercel.json` já habilita **Fluid Compute**, WebSockets na função `api/server.ts` na região `iad1` e roteamento SPA do Vite).
+2. Para persistência PostgreSQL gerenciada em produção, adicione **Prisma Postgres** ou **Neon Postgres** pelo **Vercel Marketplace** (`Storage` → `Connect Store`), que injeta automaticamente `DATABASE_URL` / `DATABASE_URL_POOLED`, e execute `npx prisma db push`.
+3. Opcionalmente, conecte **Vercel Blob** (`BLOB_READ_WRITE_TOKEN`) ou **Upstash Redis** (`REDIS_URL`).

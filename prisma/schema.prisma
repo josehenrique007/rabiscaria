@@ -1,0 +1,176 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_URL")
+}
+
+model Player {
+  id                  String   @id @default(cuid())
+  displayName         String
+  tag                 String
+  fullHandle          String   @unique
+  normalizedHandle    String   @unique
+  sessionTokenHash    String
+  avatarId            String   @default("pen-nib")
+  frameId             String   @default("ink-classic")
+  titleId             String   @default("novato-do-traco")
+  xp                  Int      @default(0)
+  level               Int      @default(1)
+  totalScore          Int      @default(0)
+  weeklyScore         Int      @default(0)
+  monthlyScore        Int      @default(0)
+  matchesPlayed       Int      @default(0)
+  wins                Int      @default(0)
+  losses              Int      @default(0)
+  wordsGuessed        Int      @default(0)
+  drawingsMade        Int      @default(0)
+  bestStreak          Int      @default(0)
+  totalGuessTimeMs    BigInt   @default(0)
+  unlockedFrames      Json     @default("[\"ink-classic\"]")
+  unlockedTitles      Json     @default("[\"novato-do-traco\"]")
+  achievements        Json     @default("[]")
+  medals              Json     @default("[]")
+  recentPlayers       Json     @default("[]")
+  blockedHandles      Json     @default("[]")
+  mutedHandles        Json     @default("[]")
+  dailyCompletions    Json     @default("[]")
+  warningsCount       Int      @default(0)
+  lastSeenAt          DateTime @default(now())
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  sentFriendships     Friendship[]     @relation("FriendshipSender")
+  receivedFriendships Friendship[]     @relation("FriendshipReceiver")
+  ownedWordPacks      WordPack[]
+  ownedTemplates      RoomTemplate[]
+  galleryDrawings     GalleryDrawing[]
+  matchParticipations MatchParticipant[]
+}
+
+model Friendship {
+  id         String   @id @default(cuid())
+  senderId   String
+  receiverId String
+  status     String   @default("pending") // pending | accepted
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  sender     Player   @relation("FriendshipSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver   Player   @relation("FriendshipReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, receiverId])
+}
+
+model FriendGroup {
+  id            String   @id @default(cuid())
+  name          String
+  ownerHandle   String
+  memberHandles Json     @default("[]")
+  inviteCode    String   @unique
+  createdAt     DateTime @default(now())
+}
+
+model WordPack {
+  id           String   @id @default(cuid())
+  code         String   @unique
+  title        String
+  description  String   @default("")
+  categoryName String
+  difficulty   String   @default("mixed")
+  isPublic     Boolean  @default(true)
+  status       String   @default("approved") // approved | flagged | hidden
+  reportsCount Int      @default(0)
+  upvotes      Int      @default(0)
+  words        Json     // Array<{ term, difficulty, synonyms, hints, rare }>
+  authorId     String
+  authorHandle String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  author       Player   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+}
+
+model RoomTemplate {
+  id           String   @id @default(cuid())
+  code         String   @unique
+  name         String
+  description  String   @default("")
+  isPublic     Boolean  @default(false)
+  isLabPreset  Boolean  @default(false)
+  upvotes      Int      @default(0)
+  config       Json
+  authorId     String
+  authorHandle String
+  createdAt    DateTime @default(now())
+
+  author       Player   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+}
+
+model MatchRecord {
+  id           String   @id @default(cuid())
+  roomCode     String
+  roomName     String
+  mode         String
+  roundsPlayed Int
+  winnerHandle String?
+  teamWinner   String?
+  summary      Json
+  createdAt    DateTime @default(now())
+
+  participants MatchParticipant[]
+  drawings     GalleryDrawing[]
+}
+
+model MatchParticipant {
+  id            String      @id @default(cuid())
+  matchId       String
+  playerId      String
+  playerHandle  String
+  placement     Int
+  score         Int
+  wordsGuessed  Int
+  drawingsMade  Int
+  team          String?
+
+  match         MatchRecord @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  player        Player      @relation(fields: [playerId], references: [id], onDelete: Cascade)
+}
+
+model GalleryDrawing {
+  id             String   @id @default(cuid())
+  matchId        String?
+  authorId       String
+  authorHandle   String
+  word           String
+  category       String
+  mode           String
+  strokes        Json     // StrokeEvent[] for fast vector replay
+  previewDataUrl String?
+  isPublic       Boolean  @default(true)
+  votesFunny     Int      @default(0)
+  votesPretty    Int      @default(0)
+  votesCreative  Int      @default(0)
+  votesHard      Int      @default(0)
+  votesBest      Int      @default(0)
+  voters         Json     @default("{}")
+  createdAt      DateTime @default(now())
+
+  author         Player       @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  match          MatchRecord? @relation(fields: [matchId], references: [id], onDelete: SetNull)
+}
+
+model ModerationReport {
+  id             String   @id @default(cuid())
+  reporterHandle String
+  targetType     String   // player | message | word_pack | word
+  targetId       String
+  reason         String
+  roomCode       String?
+  details        String   @default("")
+  status         String   @default("open")
+  createdAt      DateTime @default(now())
+}

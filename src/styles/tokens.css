@@ -1,0 +1,230 @@
+:root {
+  --font-display: 'Bricolage Grotesque', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --ui-scale: 1;
+  --font-scale: 1;
+  --letter-extra: 0em;
+
+  /* Tema padrão: Clássico Ateliê */
+  --bg-app: #f7f3ea;
+  --bg-surface: #fffdf8;
+  --bg-elevated: #efe9dc;
+  --bg-muted: #e6dfd0;
+  --text-primary: #18181b;
+  --text-secondary: #4a4741;
+  --text-muted: #757067;
+
+  --accent: #e04f33;
+  --accent-hover: #c73e23;
+  --accent-contrast: #ffffff;
+  --secondary: #157a6e;
+  --secondary-soft: #d9f2ee;
+  --warning: #d99b26;
+  --success: #15803d;
+  --success-soft: #dcfce7;
+  --danger: #b91c1c;
+  --danger-soft: #fee2e2;
+
+  --team-coral: #e04f33;
+  --team-turquesa: #0f766e;
+
+  --border-width: 2px;
+  --border-style: solid;
+  --border-color: #18181b;
+  --border-subtle: #cfc7b6;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --shadow-card: 3px 3px 0px #18181b;
+  --shadow-btn: 2px 2px 0px #18181b;
+  --shadow-modal: 6px 6px 0px #18181b;
+
+  --canvas-bg: #ffffff;
+  --transition-fast: 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* 2. Tema Retrô 90s */
+[data-visual-theme='retro'] {
+  --font-display: 'JetBrains Mono', monospace;
+  --bg-app: #1b1f27;
+  --bg-surface: #252b36;
+  --bg-elevated: #303846;
+  --bg-muted: #161920;
+  --text-primary: #fef3c7;
+  --text-secondary: #cbd5e1;
+  --text-muted: #94a3b8;
+  --accent: #f59e0b;
+  --accent-hover: #d97706;
+  --accent-contrast: #111827;
+  --secondary: #22d3ee;
+  --secondary-soft: #164e63;
+  --border-width: 2px;
+  --border-style: solid;
+  --border-color: #f59e0b;
+  --border-subtle: #475569;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --shadow-card: 4px 4px 0px #0b0d12;
+  --shadow-btn: 3px 3px 0px #0b0d12;
+  --shadow-modal: 6px 6px 0px #000000;
+}
+
+/* 3. Tema Minimalista Suíço */
+[data-visual-theme='minimalista'] {
+  --bg-app: #fafafa;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f3f4f6;
+  --bg-muted: #e5e7eb;
+  --text-primary: #111111;
+  --text-secondary: #404040;
+  --text-muted: #737373;
+  --accent: #ff3b00;
+  --accent-hover: #d93200;
+  --accent-contrast: #ffffff;
+  --secondary: #111111;
+  --secondary-soft: #f3f4f6;
+  --border-width: 1px;
+  --border-style: solid;
+  --border-color: #d4d4d8;
+  --border-subtle: #e4e4e7;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --shadow-card: none;
+  --shadow-btn: none;
+  --shadow-modal: 0 18px 40px rgba(0, 0, 0, 0.12);
+}
+
+/* 4. Tema Colorido Risografia */
+[data-visual-theme='colorido'] {
+  --bg-app: #fffdf6;
+  --bg-surface: #ffffff;
+  --bg-elevated: #fef3c7;
+  --bg-muted: #e0f2fe;
+  --text-primary: #172554;
+  --text-secondary: #1e3a8a;
+  --text-muted: #475569;
+  --accent: #e11d48;
+  --accent-hover: #be123c;
+  --accent-contrast: #ffffff;
+  --secondary: #1d4ed8;
+  --secondary-soft: #dbeafe;
+  --border-width: 2.5px;
+  --border-style: solid;
+  --border-color: #172554;
+  --border-subtle: #93c5fd;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --shadow-card: 4px 4px 0px #1d4ed8;
+  --shadow-btn: 3px 3px 0px #172554;
+  --shadow-modal: 7px 7px 0px #e11d48;
+}
+
+/* 5. Tema Noturno Nanquim (sem roxo!) */
+[data-visual-theme='noturno'],
+[data-color-scheme='dark']:not([data-visual-theme='retro']) {
+  --bg-app: #121417;
+  --bg-surface: #1a1d22;
+  --bg-elevated: #232830;
+  --bg-muted: #2c323c;
+  --text-primary: #f3efe6;
+  --text-secondary: #cbd2d9;
+  --text-muted: #8b95a1;
+  --accent: #f59e0b;
+  --accent-hover: #d97706;
+  --accent-contrast: #121417;
+  --secondary: #14b8a6;
+  --secondary-soft: #134e4a;
+  --border-width: 1.5px;
+  --border-style: solid;
+  --border-color: #363d49;
+  --border-subtle: #2a303a;
+  --shadow-card: 3px 3px 0px #07080a;
+  --shadow-btn: 2px 2px 0px #07080a;
+  --shadow-modal: 6px 6px 0px #050608;
+}
+
+/* 6. Tema Papel & Lápis */
+[data-visual-theme='papel'] {
+  --bg-app: #ece4d2;
+  --bg-surface: #f7f2e6;
+  --bg-elevated: #e3d9c3;
+  --bg-muted: #d8ccb2;
+  --text-primary: #2b2927;
+  --text-secondary: #524d46;
+  --text-muted: #787166;
+  --accent: #c83e37;
+  --accent-hover: #a8302a;
+  --accent-contrast: #ffffff;
+  --secondary: #3f6212;
+  --secondary-soft: #ecfccb;
+  --border-width: 2px;
+  --border-style: dashed;
+  --border-color: #3f3b36;
+  --border-subtle: #b8ac95;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --shadow-card: 2px 3px 0px rgba(43, 41, 39, 0.35);
+  --shadow-btn: 2px 2px 0px rgba(43, 41, 39, 0.45);
+}
+
+/* Alto contraste */
+[data-high-contrast='true'] {
+  --border-width: 3px;
+  --text-secondary: var(--text-primary);
+  --text-muted: var(--text-primary);
+}
+
+/* Espaçamento de legibilidade ampliada */
+[data-dyslexia-spacing='true'] {
+  --letter-extra: 0.03em;
+}
+
+/* Tons do papel do quadro de desenho */
+[data-canvas-tone='white'] {
+  --canvas-bg: #ffffff;
+}
+[data-canvas-tone='cream'] {
+  --canvas-bg: #fdfaf0;
+}
+[data-canvas-tone='craft'] {
+  --canvas-bg: #efe5d1;
+}
+[data-canvas-tone='blueprint'] {
+  --canvas-bg: #eff6ff;
+}
+
+/* Estilo dos botões */
+[data-button-style='pill'] {
+  --btn-radius: 999px;
+}
+[data-button-style='flat'] {
+  --btn-radius: var(--radius-sm);
+  --shadow-btn: none;
+}
+[data-button-style='tactile'] {
+  --btn-radius: var(--radius-sm);
+}
+
+/* Movimento reduzido */
+[data-animations='false'] *,
+[data-reduced-effects='true'] * {
+  animation-duration: 0.001ms !important;
+  transition-duration: 0.001ms !important;
+}
+
+/* Filtros para daltonismo */
+[data-colorblind='protanopia'] {
+  filter: url('#cb-protanopia');
+}
+[data-colorblind='deuteranopia'] {
+  filter: url('#cb-deuteranopia');
+}
+[data-colorblind='tritanopia'] {
+  filter: url('#cb-tritanopia');
+}

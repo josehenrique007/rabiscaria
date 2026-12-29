@@ -1,0 +1,315 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { AddressInfo } from 'node:net';
+import { io as createClient, type Socket as ClientSocket } from 'socket.io-client';
+import { createRabiscariaServer } from '../server/index.js';
+import { validateGuess } from '../server/services/wordValidator.js';
+import type { RoomStateDTO, WordEntry } from '../shared/types.js';
+
+describe('Rabiscaria — Multiplayer, PostgreSQL & Game Mechanics Integration', () => {
+  let baseUrl = '';
+  let closeServer: () => Promise<void>;
+  const clients: ClientSocket[] = [];
+
+  beforeAll(async () => {
+    const { httpServer } = createRabiscariaServer({ serveStaticDist: false });
+    await new Promise<void>((resolve) => {
+      httpServer.listen(0, '127.0.0.1', () => resolve());
+    });
+    const addr = httpServer.address() as AddressInfo;
+    baseUrl = `http://127.0.0.1:${addr.port}`;
+    closeServer = () =>
+      new Promise<void>((resolve) => {
+        for (const c of clients) c.disconnect();
+        httpServer.close(() => resolve());
+      });
+  });
+
+  afterAll(async () => {
+    await closeServer();
+  });
+
+  function connectSocket(): Promise<ClientSocket> {
+    return new Promise((resolve, reject) => {
+      const sock = createClient(baseUrl, {
+        path: '/api/server/socket.io',
+        transports: ['websocket'],
+        forceNew: true,
+      });
+      clients.push(sock);
+      sock.once('connect', () => resolve(sock));
+      sock.once('connect_error', (err) => reject(err));
+    });
+  }
+
+  function emitWithAck<T>(socket: ClientSocket, event: string, payload: unknown): Promise<T> {
+    return new Promise((resolve) => {
+      socket.emit(event, payload, (res: T) => resolve(res));
+    });
+  }
+
+  it('normalizes accents, case, plural/singular and registered synonyms in Portuguese', () => {
+    const word: WordEntry = {
+      term: 'Guarda-chuva',
+      category: 'Objetos',
+      difficulty: 'easy',
+      synonyms: ['sombrinha'],
+    };
+    expect(validateGuess('GUARDA CHUVA', word)).toBe('exact');
+    expect(validateGuess('guarda-chuvas', word)).toBe('exact');
+    expect(validateGuess('Sombrinhas', word)).toBe('exact');
+    expect(validateGuess('bicicleta', word)).toBe('wrong');
+
+    const lion: WordEntry = {
+      term: 'Vulcão',
+      category: 'Natureza',
+      difficulty: 'easy',
+    };
+    expect(validateGuess('vulcao', lion)).toBe('exact');
+    expect(validateGuess('vulcões', lion)).toBe('exact');
+  });
+
+  it('registers unique Nome#001 identities, prevents hijacking, and persists to database', async () => {
+    const r1 = await fetch(`${baseUrl}/api/auth/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ displayName: 'José', tag: '001', avatarId: 'pen-nib' }),
+    });
+    const d1 = await r1.json();
+    expect(r1.status).toBe(200);
+    expect(d1.ok).toBe(true);
+    expect(d1.profile.fullHandle).toBe('José#001');
+    expect(d1.token).toMatch(/^rbs_/);
+
+    // Duplicate handle without token must be rejected with 409 and suggested tag
+    const rDup = await fetch(`${baseUrl}/api/auth/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ displayName: 'jose', tag: '001' }),
+    });
+    const dDup = await rDup.json();
+    expect(rDup.status).toBe(409);
+    expect(dDup.ok).toBe(false);
+    expect(dDup.suggestedTag).toBe('#002');
+  });
+
+  it('lists public rooms, hides private rooms, isolates secret words, syncs strokes, scores guesses, and saves match results', async () => {
+    // Register two real players
+    const p1Res = await fetch(`${baseUrl}/api/auth/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ displayName: 'Ana', tag: '101', avatarId: 'brush-fox' }),
+    }).then((r) => r.json());
+
+    const p2Res = await fetch(`${baseUrl}/api/auth/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ displayName: 'Bruno', tag: '202', avatarId: 'ink-cat' }),
+    }).then((r) => r.json());
+
+    const s1 = await connectSocket();
+    const s2 = await connectSocket();
+
+    await emitWithAck(s1, 'auth:identify', { token: p1Res.token });
+    await emitWithAck(s2, 'auth:identify', { token: p2Res.token });
+
+    // 1. Verify private room does NOT appear in public list
+    const privCreated = await emitWithAck<{ ok: boolean; room: RoomStateDTO }>(s1, 'room:create', {
+      token: p1Res.token,
+      config: { roomName: 'Sala Secreta', isPublic: false },
+    });
+    expect(privCreated.ok).toBe(true);
+    const publicList1 = await fetch(`${baseUrl}/api/rooms`).then((r) => r.json());
+    expect(publicList1.rooms.some((r: { code: string }) => r.code === privCreated.room.code)).toBe(
+      false
+    );
+    await emitWithAck(s1, 'room:leave', {});
+
+    // 2. Create a public 1-round room and have Player 2 join
+    const pubCreated = await emitWithAck<{ ok: boolean; room: RoomStateDTO }>(s1, 'room:create', {
+      token: p1Res.token,
+      config: {
+        roomName: 'Arena Oficial de Teste',
+        isPublic: true,
+        totalRounds: 1,
+        roundDurationSec: 45,
+        intermissionSec: 3,
+        categories: ['Animais'],
+      },
+    });
+    expect(pubCreated.ok).toBe(true);
+    const roomCode = pubCreated.room.code;
+
+    const publicList2 = await fetch(`${baseUrl}/api/rooms`).then((r) => r.json());
+    expect(publicList2.rooms.some((r: { code: string }) => r.code === roomCode)).toBe(true);
+
+    const joinRes = await emitWithAck<{ ok: boolean; room: RoomStateDTO }>(s2, 'room:join', {
+      token: p2Res.token,
+      code: roomCode,
+    });
+    expect(joinRes.ok).toBe(true);
+    expect(joinRes.room.participants.length).toBe(2);
+
+    // Prepare listeners for private word choices on drawer (Ana#101) and make sure Bruno#202 NEVER receives it
+    let anaChoices: Array<{ term: string }> = [];
+    let brunoLeakedChoices = false;
+    s1.on('round:word_choices', (d: { choices: Array<{ term: string }> }) => {
+      anaChoices = d.choices;
+    });
+    s2.on('round:word_choices', () => {
+      brunoLeakedChoices = true;
+    });
+
+    let latestBrunoState: RoomStateDTO | null = null;
+    s2.on('room:state', (st: RoomStateDTO) => {
+      latestBrunoState = st;
+    });
+
+    // 3. Admin starts match
+    const startRes = await emitWithAck<{ ok: boolean }>(s1, 'room:admin_action', {
+      action: 'start_match',
+    });
+    expect(startRes.ok).toBe(true);
+
+    await new Promise((r) => setTimeout(r, 120));
+    expect(anaChoices.length).toBeGreaterThanOrEqual(2);
+    expect(brunoLeakedChoices).toBe(false);
+
+    const secretTerm = anaChoices[0].term;
+    let anaReceivedSecret = '';
+    let brunoLeakedSecret = false;
+    s1.on('round:secret_word', (d: { word: string }) => {
+      anaReceivedSecret = d.word;
+    });
+    s2.on('round:secret_word', () => {
+      brunoLeakedSecret = true;
+    });
+
+    // Drawer chooses word #0
+    s1.emit('round:choose_word', { index: 0 });
+    await new Promise((r) => setTimeout(r, 120));
+
+    expect(anaReceivedSecret).toBe(secretTerm);
+    expect(brunoLeakedSecret).toBe(false);
+    expect(latestBrunoState).not.toBeNull();
+    // Ensure public room state sent to guesser does NOT expose the secret word!
+    expect(JSON.stringify(latestBrunoState)).not.toContain(`"${secretTerm}"`);
+    expect(latestBrunoState!.round?.maskedWord).toContain('_');
+    expect(latestBrunoState!.round?.endsAt).toBeGreaterThan(latestBrunoState!.round!.startedAt);
+
+    // 4. Real-time stroke synchronization from drawer to guesser
+    const receivedStrokesOnBruno: unknown[] = [];
+    s2.on('canvas:stroke_committed', (payload: { stroke: unknown }) => {
+      receivedStrokesOnBruno.push(payload.stroke);
+    });
+
+    s1.emit('canvas:stroke_commit', {
+      stroke: {
+        id: 'stroke-test-1',
+        authorHandle: 'Ana#101',
+        tool: 'pencil',
+        color: '#E04F33',
+        size: 8,
+        opacity: 1,
+        points: [
+          { x: 120, y: 150 },
+          { x: 320, y: 360 },
+        ],
+        timestampOffsetMs: 90,
+      },
+    });
+    await new Promise((r) => setTimeout(r, 120));
+    expect(receivedStrokesOnBruno.length).toBe(1);
+
+    // 5. Drawer attempting to send the secret word in chat must be blocked
+    const leakAttempt = await emitWithAck<{ ok: boolean }>(s1, 'chat:send', {
+      text: secretTerm,
+    });
+    expect(leakAttempt.ok).toBe(false);
+
+    // 6. Guesser submits the correct guess (case-insensitive & accent-insensitive)
+    const normalizedGuess = secretTerm
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+
+    const guessRes = await emitWithAck<{ ok: boolean; correct?: boolean }>(s2, 'chat:send', {
+      text: normalizedGuess,
+    });
+    expect(guessRes.ok).toBe(true);
+    expect(guessRes.correct).toBe(true);
+
+    await new Promise((r) => setTimeout(r, 150));
+    const brunoPart = latestBrunoState!.participants.find((p) => p.handle === 'Bruno#202');
+    const anaPart = latestBrunoState!.participants.find((p) => p.handle === 'Ana#101');
+    expect(brunoPart!.score).toBeGreaterThan(100);
+    expect(anaPart!.score).toBeGreaterThan(0);
+
+    // Since all guessers guessed in a 1-round match, wait for intermission (3-4s) so match completes & persists!
+    await new Promise((r) => setTimeout(r, 4300));
+    expect(latestBrunoState!.status).toBe('match_end');
+
+    // Verify persistent profile XP, stats, achievements, and gallery replay!
+    const brunoProfile = await fetch(`${baseUrl}/api/profile/${encodeURIComponent('Bruno#202')}`).then(
+      (r) => r.json()
+    );
+    expect(brunoProfile.ok).toBe(true);
+    expect(brunoProfile.profile.wordsGuessed).toBeGreaterThanOrEqual(1);
+    expect(brunoProfile.profile.xp).toBeGreaterThan(0);
+    expect(brunoProfile.profile.achievements).toContain('first_guess');
+
+    const gallery = await fetch(`${baseUrl}/api/gallery`).then((r) => r.json());
+    expect(gallery.ok).toBe(true);
+    expect(gallery.drawings.length).toBeGreaterThanOrEqual(1);
+    expect(gallery.drawings[0].strokes.length).toBe(1);
+  }, 15000);
+
+  it('transfers room administration automatically when the host leaves and supports reconnection', async () => {
+    const h1 = await fetch(`${baseUrl}/api/auth/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ displayName: 'Host', tag: '301' }),
+    }).then((r) => r.json());
+
+    const h2 = await fetch(`${baseUrl}/api/auth/guest`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ displayName: 'Vice', tag: '302' }),
+    }).then((r) => r.json());
+
+    const c1 = await connectSocket();
+    const c2 = await connectSocket();
+    await emitWithAck(c1, 'auth:identify', { token: h1.token });
+    await emitWithAck(c2, 'auth:identify', { token: h2.token });
+
+    const created = await emitWithAck<{ ok: boolean; room: RoomStateDTO }>(c1, 'room:create', {
+      token: h1.token,
+      config: { roomName: 'Teste Admin', isPublic: true },
+    });
+    const code = created.room.code;
+
+    await emitWithAck(c2, 'room:join', { token: h2.token, code });
+
+    let latestState: RoomStateDTO | null = null;
+    c2.on('room:state', (st: RoomStateDTO) => {
+      latestState = st;
+    });
+
+    // Host leaves -> Vice#302 becomes admin automatically
+    await emitWithAck(c1, 'room:leave', {});
+    await new Promise((r) => setTimeout(r, 100));
+    expect(latestState!.hostHandle).toBe('Vice#302');
+    expect(latestState!.participants.find((p) => p.handle === 'Vice#302')?.role).toBe('admin');
+
+    // Simulate temporary disconnect & reconnect of Vice#302
+    c2.disconnect();
+    await new Promise((r) => setTimeout(r, 100));
+    const c2Reconnected = await connectSocket();
+    const resumed = await emitWithAck<{ ok: boolean; resumedRoom: RoomStateDTO | null }>(
+      c2Reconnected,
+      'auth:identify',
+      { token: h2.token }
+    );
+    expect(resumed.ok).toBe(true);
+    expect(resumed.resumedRoom?.code).toBe(code);
+  });
+});
