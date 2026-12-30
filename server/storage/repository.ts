@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Redis from 'ioredis';
 import { put, list } from '@vercel/blob';
+import { waitUntil } from '@vercel/functions';
 import {
   checkDatabaseConnection,
   getPrismaClient,
@@ -128,15 +129,47 @@ function hashToken(rawToken: string): string {
     .digest('hex');
 }
 
-export function createSignedGuestToken(playerId: string): string {
-  const nonce = crypto.randomBytes(24).toString('hex');
-  const payload = `${playerId}.${nonce}`;
+interface SignedGuestClaims {
+  id: string;
+  displayName: string;
+  tag: string;
+  fullHandle: string;
+  avatarId: string;
+  frameId: string;
+  titleId: string;
+}
+
+export function createSignedGuestToken(claims: SignedGuestClaims): string {
+  const b64 = Buffer.from(JSON.stringify(claims), 'utf8').toString('base64url');
   const sig = crypto
     .createHmac('sha256', SESSION_SECRET)
-    .update(payload)
+    .update(b64)
     .digest('hex')
     .slice(0, 32);
-  return `rbs_${payload}.${sig}`;
+  return `rbs_${b64}.${sig}`;
+}
+
+export function verifySignedGuestToken(rawToken: string): SignedGuestClaims | null {
+  if (!rawToken.startsWith('rbs_')) return null;
+  const body = rawToken.slice(4);
+  const dotIdx = body.lastIndexOf('.');
+  if (dotIdx <= 0) return null;
+  const b64 = body.slice(0, dotIdx);
+  const sig = body.slice(dotIdx + 1);
+  const expected = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(b64)
+    .digest('hex')
+    .slice(0, 32);
+  if (sig.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  try {
+    const parsed = JSON.parse(Buffer.from(b64, 'base64url').toString('utf8')) as SignedGuestClaims;
+    if (parsed && parsed.id && parsed.fullHandle) return parsed;
+  } catch {
+    // legacy token format
+  }
+  return null;
 }
 
 export function canonicalHandleKey(displayName: string, tag: string): string {
@@ -336,20 +369,22 @@ export class GameRepository {
 
   private schedulePersist(): void {
     if (isDatabaseHealthy()) return;
+    const serialized = JSON.stringify(this.state);
     try {
-      fs.writeFileSync(FALLBACK_FILE, JSON.stringify(this.state), 'utf8');
+      fs.writeFileSync(FALLBACK_FILE, serialized, 'utf8');
     } catch {
       // non-fatal on read-only FS
     }
     if (process.env.BLOB_READ_WRITE_TOKEN) {
       if (this.saveTimer) clearTimeout(this.saveTimer);
-      this.saveTimer = setTimeout(() => {
-        put(BLOB_SNAPSHOT_KEY, JSON.stringify(this.state), {
-          access: 'public',
-          addRandomSuffix: false,
-          allowOverwrite: true,
-        }).catch(() => {});
-      }, 2500);
+      const uploadPromise = put(BLOB_SNAPSHOT_KEY, serialized, {
+        access: 'public',
+        addRandomSuffix: false,
+        allowOverwrite: true,
+      })
+        .then(() => undefined)
+        .catch(() => undefined);
+      waitUntil(uploadPromise);
     }
   }
 
@@ -543,7 +578,15 @@ export class GameRepository {
       }
 
       const newId = crypto.randomUUID();
-      const rawToken = createSignedGuestToken(newId);
+      const rawToken = createSignedGuestToken({
+        id: newId,
+        displayName: nameCheck.cleaned,
+        tag: tagCheck.formatted,
+        fullHandle,
+        avatarId: params.avatarId || 'pen-nib',
+        frameId: 'ink-classic',
+        titleId: 'novato-do-traco',
+      });
       const tokenHash = hashToken(rawToken);
       const created = await prisma.player.create({
         data: {
@@ -580,19 +623,37 @@ export class GameRepository {
         if (params.titleId && oldEntry.unlockedTitles.includes(params.titleId)) {
           oldEntry.titleId = params.titleId;
         }
+        const refreshedToken = createSignedGuestToken({
+          id: oldEntry.id,
+          displayName: oldEntry.displayName,
+          tag: oldEntry.tag,
+          fullHandle: oldEntry.fullHandle,
+          avatarId: oldEntry.avatarId,
+          frameId: oldEntry.frameId,
+          titleId: oldEntry.titleId,
+        });
+        oldEntry.sessionTokenHash = hashToken(refreshedToken);
         oldEntry.lastSeenAt = new Date().toISOString();
         this.state.players[normalizedHandle] = oldEntry;
         this.schedulePersist();
         return {
           ok: true,
-          token: params.existingToken!,
+          token: refreshedToken,
           profile: this.toProfileDTO(oldEntry),
         };
       }
     }
 
     const newId = crypto.randomUUID();
-    const rawToken = createSignedGuestToken(newId);
+    const rawToken = createSignedGuestToken({
+      id: newId,
+      displayName: nameCheck.cleaned,
+      tag: tagCheck.formatted,
+      fullHandle,
+      avatarId: params.avatarId || 'pen-nib',
+      frameId: 'ink-classic',
+      titleId: 'novato-do-traco',
+    });
     const tokenHash = hashToken(rawToken);
     const now = new Date().toISOString();
     const record: StoredPlayer = {
@@ -669,7 +730,53 @@ export class GameRepository {
     }
 
     const found = Object.values(this.state.players).find((p) => p.sessionTokenHash === tokenHash);
-    return found ? this.toProfileDTO(found) : null;
+    if (found) return this.toProfileDTO(found);
+
+    // Self-hydrate verified HMAC guest claims across cold serverless workers
+    const claims = verifySignedGuestToken(rawToken);
+    if (claims) {
+      const normKey = canonicalHandleKey(claims.displayName, claims.tag);
+      const now = new Date().toISOString();
+      const hydrated: StoredPlayer = this.state.players[normKey] ?? {
+        id: claims.id,
+        displayName: claims.displayName,
+        tag: claims.tag,
+        fullHandle: claims.fullHandle,
+        normalizedHandle: normKey,
+        sessionTokenHash: tokenHash,
+        avatarId: claims.avatarId || 'pen-nib',
+        frameId: claims.frameId || 'ink-classic',
+        titleId: claims.titleId || 'novato-do-traco',
+        xp: 0,
+        level: 1,
+        totalScore: 0,
+        weeklyScore: 0,
+        monthlyScore: 0,
+        matchesPlayed: 0,
+        wins: 0,
+        losses: 0,
+        wordsGuessed: 0,
+        drawingsMade: 0,
+        bestStreak: 0,
+        totalGuessTimeMs: 0,
+        unlockedFrames: ['ink-classic'],
+        unlockedTitles: ['novato-do-traco'],
+        achievements: [],
+        medals: [],
+        recentPlayers: [],
+        blockedHandles: [],
+        mutedHandles: [],
+        dailyCompletions: [],
+        warningsCount: 0,
+        matchHistory: [],
+        createdAt: now,
+        lastSeenAt: now,
+      };
+      this.state.players[normKey] = hydrated;
+      return this.toProfileDTO(hydrated);
+    }
+
+    return null;
   }
 
   async getPublicProfileByHandle(handle: string): Promise<PlayerProfileDTO | null> {
