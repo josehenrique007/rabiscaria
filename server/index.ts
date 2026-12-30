@@ -51,7 +51,6 @@ export function createRabiscariaServer(options?: { serveStaticDist?: boolean }):
       req.path.startsWith('/events') ||
       req.path.startsWith('/word-packs') ||
       req.path.startsWith('/templates') ||
-      req.path.startsWith('/gallery') ||
       req.path.startsWith('/social') ||
       req.path.startsWith('/moderation')
     ) {

@@ -371,17 +371,6 @@ export function SettingsTab({
                   <option value="compact">Compacto</option>
                 </select>
               </label>
-
-              <label className={styles.controlRow}>
-                <span>Disponibilizar Meus Desenhos na Galeria</span>
-                <input
-                  type="checkbox"
-                  checked={prefs.shareDrawingsByDefault}
-                  onChange={(e) =>
-                    onUpdatePrefs({ shareDrawingsByDefault: e.target.checked })
-                  }
-                />
-              </label>
             </div>
 
             <div>

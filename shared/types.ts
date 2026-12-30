@@ -238,7 +238,6 @@ export interface RoomParticipant {
   attemptsThisRound: number;
   isMutedInRoom: boolean;
   eliminatedInSurvival?: boolean;
-  shareDrawingsToGallery: boolean;
 }
 
 export interface ChatMessage {
@@ -325,7 +324,6 @@ export interface RoomStateDTO {
   messages: ChatMessage[];
   round: ActiveRoundPublicState | null;
   strokes: StrokeEvent[];
-  roundHistory: RoundDrawingSubmission[];
   voteKick?: {
     targetHandle: string;
     votesYes: string[];
@@ -344,23 +342,6 @@ export interface RoomTemplateDTO {
   upvotes: number;
   config: RoomConfig;
   authorHandle: string;
-  createdAt: string;
-}
-
-export interface GalleryDrawingDTO {
-  id: string;
-  authorHandle: string;
-  word: string;
-  category: string;
-  mode: GameMode;
-  strokes: StrokeEvent[];
-  previewDataUrl?: string | null;
-  isPublic: boolean;
-  votesFunny: number;
-  votesPretty: number;
-  votesCreative: number;
-  votesHard: number;
-  votesBest: number;
   createdAt: string;
 }
 
@@ -437,7 +418,6 @@ export interface PlayerPreferences {
   showSystemMessages: boolean;
   chatDensity: 'comfortable' | 'compact';
   canvasSizePreset: 'balanced' | 'wide' | 'compact';
-  shareDrawingsByDefault: boolean;
   customPalettes: Array<{ id: string; name: string; colors: string[] }>;
   favoriteRoomCodes: string[];
   favoritePackCodes: string[];

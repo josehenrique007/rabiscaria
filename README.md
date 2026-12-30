@@ -29,8 +29,8 @@
    - Validador estrito + sistema privado **QUASE** no servidor: exige a palavra exata para pontuar (ignorando apenas maiúsculas/minúsculas e acentuação — ex.: `Pokémon` aceita `pokemon`). Quando o jogador quase acerta (`pukemon`, `pokemons`), o servidor **oculta a palavra para os demais jogadores**, exibe a tentativa apenas para ele e dispara o aviso **QUASE**; nomes diferentes (`pikachu`) seguem como palpite incorreto comum.
    - Criação, edição, importação/exportação JSON, compartilhamento, curtidas e denúncia/moderação de pacotes da comunidade.
 
-6. **Replay Vetorial Rápido, Galeria, Perfil, Amigos & Eventos**
-   - Reprodução traço por traço (`1x`, `2x`, `4x`, `8x`), barra de progresso, votação em 5 categorias e download em PNG.
+6. **Perfil, Progressão, Amigos, Eventos & Rankings**
+   - Desenhos totalmente efêmeros em tempo real (não são salvos no servidor nem em galeria após as rodadas/partidas).
    - Progressão com XP, níveis, 9 conquistas, medalhas cosméticas, histórico de partidas, lista de amigos com status online, convites para salas e grupos permanentes.
    - **Palavra Secreta do Dia**, desafios diários, torneios semanais e rankings Semanal, Mensal e Geral.
 

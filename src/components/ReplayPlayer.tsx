@@ -5,16 +5,12 @@ import styles from './ReplayPlayer.module.css';
 
 interface Props {
   strokes: StrokeEvent[];
-  title?: string;
   autoPlayFast?: boolean;
-  allowDownload?: boolean;
 }
 
 export function ReplayPlayer({
   strokes,
-  title = 'rabisco',
   autoPlayFast = false,
-  allowDownload = true,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [step, setStep] = useState<number>(autoPlayFast ? 0 : strokes.length);
@@ -47,16 +43,6 @@ export function ReplayPlayer({
     return () => window.clearTimeout(timer);
   }, [playing, step, speed, strokes.length]);
 
-  const handleDownloadPng = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const url = canvas.toDataURL('image/png');
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `rabiscaria-${title.toLowerCase().replace(/\s+/g, '-')}.png`;
-    a.click();
-  };
-
   return (
     <div className={`rbs-card ${styles.card}`}>
       <div className={styles.canvasBox}>
@@ -66,7 +52,7 @@ export function ReplayPlayer({
       <input
         type="range"
         className={styles.timeline}
-        aria-label="Progresso do replay"
+        aria-label="Progresso da visualização"
         min={0}
         max={Math.max(1, strokes.length)}
         value={step}
@@ -109,12 +95,6 @@ export function ReplayPlayer({
             </button>
           ))}
         </div>
-
-        {allowDownload && (
-          <button type="button" className="rbs-btn rbs-btn-sm" onClick={handleDownloadPng}>
-            Salvar PNG
-          </button>
-        )}
       </div>
     </div>
   );

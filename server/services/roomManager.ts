@@ -73,7 +73,6 @@ interface InternalRoom {
   messages: ChatMessage[];
   strokes: StrokeEvent[];
   round: InternalRound | null;
-  roundHistory: RoundDrawingSubmission[];
   usedTerms: Set<string>;
   extraPackWords: WordEntry[];
   drawerQueueIndex: number;
@@ -301,7 +300,6 @@ export class RoomManager {
           messages: [],
           strokes: [],
           round: null,
-          roundHistory: [],
           usedTerms: new Set(),
           extraPackWords,
           drawerQueueIndex: 0,
@@ -366,7 +364,6 @@ export class RoomManager {
               messages: [],
               strokes: [],
               round: null,
-              roundHistory: [],
               usedTerms: new Set(),
               extraPackWords: [],
               drawerQueueIndex: 0,
@@ -484,13 +481,10 @@ export class RoomManager {
       ack?.({ ok: true });
     });
 
-    socket.on('room:ready', (payload: { ready: boolean; shareDrawings?: boolean }) => {
+    socket.on('room:ready', (payload: { ready: boolean }) => {
       const { room, participant } = this.getSocketContext(socket);
       if (!room || !participant) return;
       participant.isReady = Boolean(payload?.ready);
-      if (typeof payload?.shareDrawings === 'boolean') {
-        participant.shareDrawingsToGallery = payload.shareDrawings;
-      }
       room.lastActivityByHandle.set(participant.handle, Date.now());
       this.broadcastRoomState(room);
       this.checkAutoStartCondition(room);
@@ -977,9 +971,7 @@ export class RoomManager {
       (payload: { submissionId: string; category: VoteCategory }) => {
         const { room, participant } = this.getSocketContext(socket);
         if (!room || !participant || !room.round) return;
-        const sub =
-          room.round.submissions.find((s) => s.id === payload.submissionId) ||
-          room.roundHistory.find((s) => s.id === payload.submissionId);
+        const sub = room.round.submissions.find((s) => s.id === payload.submissionId);
         if (!sub || sub.authorHandle === participant.handle) return;
 
         const key = `${sub.id}:${payload.category}`;
@@ -1124,7 +1116,6 @@ export class RoomManager {
       hasGuessedCurrentRound: false,
       attemptsThisRound: 0,
       isMutedInRoom: false,
-      shareDrawingsToGallery: true,
     };
   }
 
@@ -1350,7 +1341,6 @@ export class RoomManager {
     this.clearRoomTimers(room);
     room.currentRoundNumber = 0;
     room.drawerQueueIndex = 0;
-    room.roundHistory = [];
     room.strokes = [];
     room.usedTerms.clear();
     room.teamScores = { coral: 0, turquesa: 0 };
@@ -1840,7 +1830,7 @@ export class RoomManager {
     const wordTerm = round.secretWord?.term ?? 'Palavra';
     const wordCat = round.secretWord?.category ?? 'Geral';
 
-    // Assemble submissions for voting / replay / gallery
+    // Assemble ephemeral submissions for round voting (never persisted)
     const submissions: RoundDrawingSubmission[] = [];
     if (round.mode === 'all_draw') {
       for (const [authorHandle, strokes] of round.perPlayerStrokes.entries()) {
@@ -1896,7 +1886,6 @@ export class RoomManager {
     }
 
     round.submissions = submissions;
-    room.roundHistory.push(...submissions.filter((s) => !s.interpretationText));
 
     // If all_draw / interpretation / telephone and we have submissions, run a 14s voting phase first
     if (
@@ -1941,25 +1930,11 @@ export class RoomManager {
     this.broadcastRoomState(room);
 
     room.phaseTimer = setTimeout(() => {
-      // Persist shared drawings with votes to gallery
+      // Clear ephemeral round drawings immediately — drawings are never saved
+      room.strokes = [];
       if (room.round) {
-        for (const sub of room.round.submissions) {
-          if (sub.interpretationText || sub.strokes.length === 0) continue;
-          const authorPart = room.participants.get(sub.authorHandle);
-          if (authorPart?.shareDrawingsToGallery) {
-            repository
-              .saveGalleryDrawing({
-                authorHandle: sub.authorHandle,
-                word: sub.word,
-                category: sub.category,
-                mode: room.round.mode,
-                strokes: sub.strokes,
-                isPublic: room.config.isPublic,
-                votes: sub.votes,
-              })
-              .catch(() => {});
-          }
-        }
+        room.round.submissions = [];
+        room.round.perPlayerStrokes.clear();
       }
       this.advanceToNextRound(room);
     }, waitSec * 1000);
@@ -1968,6 +1943,9 @@ export class RoomManager {
   private async completeMatch(room: InternalRoom): Promise<void> {
     this.clearRoomTimers(room);
     room.status = 'match_end';
+    // Wipe all ephemeral strokes/drawings — drawings are never saved
+    room.strokes = [];
+    room.round = null;
 
     const players = [...room.participants.values()]
       .filter((p) => p.role !== 'spectator')
@@ -2233,7 +2211,6 @@ export class RoomManager {
       messages: room.messages.slice(-60),
       round: publicRound,
       strokes: room.strokes,
-      roundHistory: room.roundHistory.slice(-20),
       voteKick: room.voteKick
         ? {
             targetHandle: room.voteKick.targetHandle,

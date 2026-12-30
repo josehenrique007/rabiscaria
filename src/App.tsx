@@ -25,7 +25,6 @@ import { SettingsTab } from './components/SettingsTab.js';
 import { ProfileAndSocial } from './components/ProfileAndSocial.js';
 import {
   EventsAndRankingsView,
-  GalleryView,
   RulesLabView,
   TutorialModal,
   WordPacksStudio,
@@ -36,7 +35,6 @@ type NavTab =
   | 'inicio'
   | 'partida'
   | 'pacotes'
-  | 'galeria'
   | 'eventos'
   | 'laboratorio'
   | 'perfil'
@@ -388,14 +386,6 @@ export function App() {
 
             <button
               type="button"
-              className={`rbs-btn rbs-btn-sm ${activeTab === 'galeria' ? 'rbs-btn-primary' : ''}`}
-              onClick={() => setActiveTab('galeria')}
-            >
-              Galeria
-            </button>
-
-            <button
-              type="button"
               className={`rbs-btn rbs-btn-sm ${activeTab === 'eventos' ? 'rbs-btn-primary' : ''}`}
               onClick={() => setActiveTab('eventos')}
             >
@@ -587,8 +577,6 @@ export function App() {
             onToast={pushToast}
           />
         )}
-
-        {activeTab === 'galeria' && <GalleryView onToast={pushToast} />}
 
         {activeTab === 'eventos' && (
           <EventsAndRankingsView

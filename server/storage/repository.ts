@@ -19,16 +19,13 @@ import {
   sanitizeTag,
 } from '../services/wordValidator.js';
 import type {
-  GalleryDrawingDTO,
   GameMode,
   MatchSummaryDTO,
   PlayerProfileDTO,
   RoomConfig,
   RoomTemplateDTO,
   SocialOverviewDTO,
-  StrokeEvent,
   TeamId,
-  VoteCategory,
   WordEntry,
   WordPackDTO,
 } from '../../shared/types.js';
@@ -103,17 +100,12 @@ interface StoredFriendGroup {
   createdAt: string;
 }
 
-interface StoredGalleryItem extends GalleryDrawingDTO {
-  voters: Record<string, VoteCategory[]>;
-}
-
 interface FallbackState {
   players: Record<string, StoredPlayer>; // keyed by normalizedHandle
   friendships: StoredFriendship[];
   groups: StoredFriendGroup[];
   wordPacks: WordPackDTO[];
   templates: RoomTemplateDTO[];
-  gallery: StoredGalleryItem[];
   reports: Array<{
     id: string;
     reporterHandle: string;
@@ -237,7 +229,6 @@ function createInitialSeedState(): FallbackState {
         },
       },
     })),
-    gallery: [],
     reports: [],
   };
 }
@@ -308,7 +299,9 @@ export class GameRepository {
     try {
       if (fs.existsSync(FALLBACK_FILE)) {
         const raw = fs.readFileSync(FALLBACK_FILE, 'utf8');
-        const parsed = JSON.parse(raw) as Partial<FallbackState>;
+        const { gallery: _legacyGallery, ...parsed } = JSON.parse(raw) as Partial<FallbackState> & {
+          gallery?: unknown;
+        };
         this.state = {
           ...createInitialSeedState(),
           ...parsed,
@@ -322,7 +315,9 @@ export class GameRepository {
         if (blobs.length > 0) {
           const res = await fetch(blobs[0].url);
           if (res.ok) {
-            const parsed = (await res.json()) as Partial<FallbackState>;
+            const { gallery: _legacyGallery, ...parsed } = ((await res.json()) as Partial<FallbackState> & {
+              gallery?: unknown;
+            });
             this.state = {
               ...createInitialSeedState(),
               ...parsed,
@@ -1395,184 +1390,6 @@ export class GameRepository {
     this.state.templates.unshift(dto);
     this.schedulePersist();
     return dto;
-  }
-
-  // Gallery & Replays
-  async saveGalleryDrawing(params: {
-    authorHandle: string;
-    word: string;
-    category: string;
-    mode: GameMode;
-    strokes: StrokeEvent[];
-    isPublic: boolean;
-    votes?: Partial<Record<VoteCategory, number>>;
-  }): Promise<GalleryDrawingDTO | null> {
-    if (!params.strokes.length) return null;
-    await this.init();
-    const prisma = isDatabaseHealthy() ? getPrismaClient() : null;
-
-    if (prisma) {
-      const author = await prisma.player.findUnique({ where: { fullHandle: params.authorHandle } });
-      if (author) {
-        const created = await prisma.galleryDrawing.create({
-          data: {
-            authorId: author.id,
-            authorHandle: params.authorHandle,
-            word: params.word,
-            category: params.category,
-            mode: params.mode,
-            strokes: params.strokes.slice(0, 800) as unknown as object,
-            isPublic: params.isPublic,
-            votesFunny: params.votes?.funny ?? 0,
-            votesPretty: params.votes?.pretty ?? 0,
-            votesCreative: params.votes?.creative ?? 0,
-            votesHard: params.votes?.hard ?? 0,
-            votesBest: params.votes?.best ?? 0,
-          },
-        });
-        return {
-          id: created.id,
-          authorHandle: created.authorHandle,
-          word: created.word,
-          category: created.category,
-          mode: created.mode as GameMode,
-          strokes: params.strokes.slice(0, 800),
-          isPublic: created.isPublic,
-          votesFunny: created.votesFunny,
-          votesPretty: created.votesPretty,
-          votesCreative: created.votesCreative,
-          votesHard: created.votesHard,
-          votesBest: created.votesBest,
-          createdAt: created.createdAt.toISOString(),
-        };
-      }
-    }
-
-    const item: StoredGalleryItem = {
-      id: crypto.randomUUID(),
-      authorHandle: params.authorHandle,
-      word: params.word,
-      category: params.category,
-      mode: params.mode,
-      strokes: params.strokes.slice(0, 800),
-      isPublic: params.isPublic,
-      votesFunny: params.votes?.funny ?? 0,
-      votesPretty: params.votes?.pretty ?? 0,
-      votesCreative: params.votes?.creative ?? 0,
-      votesHard: params.votes?.hard ?? 0,
-      votesBest: params.votes?.best ?? 0,
-      voters: {},
-      createdAt: new Date().toISOString(),
-    };
-    this.state.gallery.unshift(item);
-    this.state.gallery = this.state.gallery.slice(0, 80);
-    this.schedulePersist();
-    return item;
-  }
-
-  async listGallery(): Promise<GalleryDrawingDTO[]> {
-    await this.init();
-    const prisma = isDatabaseHealthy() ? getPrismaClient() : null;
-    if (prisma) {
-      const rows = await prisma.galleryDrawing.findMany({
-        where: { isPublic: true },
-        orderBy: { createdAt: 'desc' },
-        take: 36,
-      });
-      return rows.map((r) => ({
-        id: r.id,
-        authorHandle: r.authorHandle,
-        word: r.word,
-        category: r.category,
-        mode: r.mode as GameMode,
-        strokes: Array.isArray(r.strokes) ? (r.strokes as unknown as StrokeEvent[]) : [],
-        previewDataUrl: r.previewDataUrl,
-        isPublic: r.isPublic,
-        votesFunny: r.votesFunny,
-        votesPretty: r.votesPretty,
-        votesCreative: r.votesCreative,
-        votesHard: r.votesHard,
-        votesBest: r.votesBest,
-        createdAt: r.createdAt.toISOString(),
-      }));
-    }
-    return this.state.gallery.filter((g) => g.isPublic);
-  }
-
-  async voteGalleryDrawing(
-    drawingId: string,
-    voterHandle: string,
-    category: VoteCategory
-  ): Promise<GalleryDrawingDTO | null> {
-    await this.init();
-    const prisma = isDatabaseHealthy() ? getPrismaClient() : null;
-    if (prisma) {
-      const item = await prisma.galleryDrawing.findUnique({ where: { id: drawingId } });
-      if (!item) return null;
-      const voters =
-        item.voters && typeof item.voters === 'object'
-          ? (item.voters as Record<string, VoteCategory[]>)
-          : {};
-      const existing = voters[voterHandle] ?? [];
-      if (existing.includes(category)) {
-        return {
-          id: item.id,
-          authorHandle: item.authorHandle,
-          word: item.word,
-          category: item.category,
-          mode: item.mode as GameMode,
-          strokes: Array.isArray(item.strokes) ? (item.strokes as unknown as StrokeEvent[]) : [],
-          isPublic: item.isPublic,
-          votesFunny: item.votesFunny,
-          votesPretty: item.votesPretty,
-          votesCreative: item.votesCreative,
-          votesHard: item.votesHard,
-          votesBest: item.votesBest,
-          createdAt: item.createdAt.toISOString(),
-        };
-      }
-      voters[voterHandle] = [...existing, category];
-      const updated = await prisma.galleryDrawing.update({
-        where: { id: drawingId },
-        data: {
-          voters: voters as unknown as object,
-          ...(category === 'funny' ? { votesFunny: { increment: 1 } } : {}),
-          ...(category === 'pretty' ? { votesPretty: { increment: 1 } } : {}),
-          ...(category === 'creative' ? { votesCreative: { increment: 1 } } : {}),
-          ...(category === 'hard' ? { votesHard: { increment: 1 } } : {}),
-          ...(category === 'best' ? { votesBest: { increment: 1 } } : {}),
-        },
-      });
-      return {
-        id: updated.id,
-        authorHandle: updated.authorHandle,
-        word: updated.word,
-        category: updated.category,
-        mode: updated.mode as GameMode,
-        strokes: Array.isArray(updated.strokes) ? (updated.strokes as unknown as StrokeEvent[]) : [],
-        isPublic: updated.isPublic,
-        votesFunny: updated.votesFunny,
-        votesPretty: updated.votesPretty,
-        votesCreative: updated.votesCreative,
-        votesHard: updated.votesHard,
-        votesBest: updated.votesBest,
-        createdAt: updated.createdAt.toISOString(),
-      };
-    }
-
-    const mem = this.state.gallery.find((g) => g.id === drawingId);
-    if (!mem) return null;
-    const prev = mem.voters[voterHandle] ?? [];
-    if (!prev.includes(category)) {
-      mem.voters[voterHandle] = [...prev, category];
-      if (category === 'funny') mem.votesFunny += 1;
-      if (category === 'pretty') mem.votesPretty += 1;
-      if (category === 'creative') mem.votesCreative += 1;
-      if (category === 'hard') mem.votesHard += 1;
-      if (category === 'best') mem.votesBest += 1;
-      this.schedulePersist();
-    }
-    return mem;
   }
 
   // Social: Friends, Groups, Block/Mute

@@ -1,11 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import type {
   Difficulty,
-  GalleryDrawingDTO,
   LiveEventDTO,
   PlayerProfileDTO,
   RoomConfig,
-  VoteCategory,
   WordEntry,
   WordPackDTO,
 } from '../../shared/types.js';
@@ -15,7 +13,6 @@ import {
   LAB_COMMUNITY_PRESETS,
 } from '../../shared/constants.js';
 import { apiClient } from '../services/api.js';
-import { ReplayPlayer } from './ReplayPlayer.js';
 import { PlayerAvatar } from './Icons.js';
 
 /* ============================================================================
@@ -366,93 +363,7 @@ export function WordPacksStudio({
 }
 
 /* ============================================================================
- * 2. GALERIA DE DESENHOS & VOTAÇÃO COM REPLAY
- * ==========================================================================*/
-export function GalleryView({
-  onToast,
-}: {
-  onToast: (msg: string, kind?: 'info' | 'success' | 'warning' | 'error') => void;
-}) {
-  const [drawings, setDrawings] = useState<GalleryDrawingDTO[]>([]);
-
-  const loadGallery = () => {
-    apiClient.getGallery().then((r) => r.ok && setDrawings(r.drawings)).catch(() => {});
-  };
-
-  useEffect(() => {
-    loadGallery();
-  }, []);
-
-  const vote = async (id: string, cat: VoteCategory) => {
-    const res = await apiClient.voteGallery(id, cat);
-    if (res.ok) {
-      loadGallery();
-      onToast('Voto registrado na galeria!', 'success');
-    }
-  };
-
-  return (
-    <section style={{ maxWidth: 1220, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-      <div>
-        <h1>Galeria de Desenhos & Replays</h1>
-        <p style={{ margin: '0.2rem 0 0', color: 'var(--text-secondary)' }}>
-          Assista a cada obra traço por traço, salve como imagem PNG e vote nos seus favoritos.
-        </p>
-      </div>
-
-      {drawings.length === 0 ? (
-        <div className="rbs-card" style={{ padding: '1.6rem', textAlign: 'center' }}>
-          <h3>A galeria está aguardando as primeiras obras desta sessão!</h3>
-          <p style={{ color: 'var(--text-secondary)' }}>
-            Ao concluir rodadas com o compartilhamento ativado, os replays dos desenhos aparecem automaticamente aqui.
-          </p>
-        </div>
-      ) : (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))',
-            gap: '1rem',
-          }}
-        >
-          {drawings.map((d) => (
-            <div
-              key={d.id}
-              className="rbs-card"
-              style={{ padding: '0.9rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <strong>“{d.word}”</strong>
-                <span className="rbs-badge">{d.authorHandle}</span>
-              </div>
-              <ReplayPlayer strokes={d.strokes} title={d.word} />
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
-                <button type="button" className="rbs-btn rbs-btn-sm" onClick={() => vote(d.id, 'funny')}>
-                  Engraçado ({d.votesFunny})
-                </button>
-                <button type="button" className="rbs-btn rbs-btn-sm" onClick={() => vote(d.id, 'pretty')}>
-                  Bonito ({d.votesPretty})
-                </button>
-                <button type="button" className="rbs-btn rbs-btn-sm" onClick={() => vote(d.id, 'creative')}>
-                  Criativo ({d.votesCreative})
-                </button>
-                <button type="button" className="rbs-btn rbs-btn-sm" onClick={() => vote(d.id, 'hard')}>
-                  Difícil ({d.votesHard})
-                </button>
-                <button type="button" className="rbs-btn rbs-btn-sm" onClick={() => vote(d.id, 'best')}>
-                  Interpretação ({d.votesBest})
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-/* ============================================================================
- * 3. EVENTOS, PALAVRA DO DIA, TORNEIOS & RANKINGS
+ * 2. EVENTOS, PALAVRA DO DIA, TORNEIOS & RANKINGS
  * ==========================================================================*/
 export function EventsAndRankingsView({
   onLaunchEventRoom,

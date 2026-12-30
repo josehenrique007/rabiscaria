@@ -339,7 +339,6 @@ export const DEFAULT_PREFERENCES: PlayerPreferences = {
   showSystemMessages: true,
   chatDensity: 'comfortable',
   canvasSizePreset: 'balanced',
-  shareDrawingsByDefault: true,
   customPalettes: [
     {
       id: 'risografia-tropical',

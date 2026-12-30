@@ -1,12 +1,10 @@
 import type {
-  GalleryDrawingDTO,
   LiveEventDTO,
   PlayerProfileDTO,
   PublicRoomSummary,
   RoomConfig,
   RoomTemplateDTO,
   SocialOverviewDTO,
-  VoteCategory,
   WordEntry,
   WordPackDTO,
 } from '../../shared/types.js';
@@ -175,17 +173,6 @@ export const apiClient = {
         body: JSON.stringify(payload),
       }
     );
-  },
-
-  getGallery() {
-    return requestJson<{ ok: boolean; drawings: GalleryDrawingDTO[] }>('/api/gallery');
-  },
-
-  voteGallery(id: string, category: VoteCategory) {
-    return requestJson<{ ok: boolean; drawing?: GalleryDrawingDTO }>(`/api/gallery/${id}/vote`, {
-      method: 'POST',
-      body: JSON.stringify({ category }),
-    });
   },
 
   getSocial() {

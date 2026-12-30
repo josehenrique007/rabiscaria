@@ -333,7 +333,7 @@ describe('Rabiscaria — Multiplayer, PostgreSQL & Game Mechanics Integration', 
     await new Promise((r) => setTimeout(r, 4300));
     expect(latestBrunoState!.status).toBe('match_end');
 
-    // Verify persistent profile XP, stats, achievements, and gallery replay!
+    // Verify persistent profile XP, stats, achievements, AND verify drawings are NOT saved (no gallery, strokes wiped)!
     const brunoProfile = await fetch(`${baseUrl}/api/profile/${encodeURIComponent('Bruno#202')}`).then(
       (r) => r.json()
     );
@@ -342,10 +342,10 @@ describe('Rabiscaria — Multiplayer, PostgreSQL & Game Mechanics Integration', 
     expect(brunoProfile.profile.xp).toBeGreaterThan(0);
     expect(brunoProfile.profile.achievements).toContain('first_guess');
 
-    const gallery = await fetch(`${baseUrl}/api/gallery`).then((r) => r.json());
-    expect(gallery.ok).toBe(true);
-    expect(gallery.drawings.length).toBeGreaterThanOrEqual(1);
-    expect(gallery.drawings[0].strokes.length).toBe(1);
+    expect(latestBrunoState!.strokes).toEqual([]);
+    expect((latestBrunoState as unknown as Record<string, unknown>).roundHistory).toBeUndefined();
+    const galleryRes = await fetch(`${baseUrl}/api/gallery`);
+    expect(galleryRes.status).toBe(404);
   }, 15000);
 
   it('transfers room administration automatically when the host leaves and supports reconnection', async () => {

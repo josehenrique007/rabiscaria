@@ -716,7 +716,7 @@ export function GameArena({
                           “{sub.interpretationText}”
                         </div>
                       ) : (
-                        <ReplayPlayer strokes={sub.strokes} title={sub.word} autoPlayFast />
+                        <ReplayPlayer strokes={sub.strokes} autoPlayFast />
                       )}
 
                       {sub.authorHandle !== me.fullHandle && (
@@ -786,7 +786,7 @@ export function GameArena({
             </div>
           )}
 
-          {/* 5. MATCH END PODIUM & RETROSPECTIVE GALLERY */}
+          {/* 5. MATCH END PODIUM */}
           {room.status === 'match_end' && (
             <div className="rbs-card" style={{ padding: '1.3rem', display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem' }}>
@@ -827,22 +827,6 @@ export function GameArena({
                     </div>
                   ))}
               </div>
-
-              {room.roundHistory.length > 0 && (
-                <div>
-                  <h3 style={{ marginBottom: '0.65rem' }}>Retrospectiva & Replays da Partida</h3>
-                  <div className={styles.votingGrid}>
-                    {room.roundHistory.map((item) => (
-                      <div key={item.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                        <div style={{ fontSize: '0.84rem', fontWeight: 700 }}>
-                          “{item.word}” por {item.authorHandle}
-                        </div>
-                        <ReplayPlayer strokes={item.strokes} title={item.word} />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
           )}
         </div>

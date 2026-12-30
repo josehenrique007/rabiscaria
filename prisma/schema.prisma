@@ -47,7 +47,6 @@ model Player {
   receivedFriendships Friendship[]     @relation("FriendshipReceiver")
   ownedWordPacks      WordPack[]
   ownedTemplates      RoomTemplate[]
-  galleryDrawings     GalleryDrawing[]
   matchParticipations MatchParticipant[]
 }
 
@@ -122,7 +121,6 @@ model MatchRecord {
   createdAt    DateTime @default(now())
 
   participants MatchParticipant[]
-  drawings     GalleryDrawing[]
 }
 
 model MatchParticipant {
@@ -138,29 +136,6 @@ model MatchParticipant {
 
   match         MatchRecord @relation(fields: [matchId], references: [id], onDelete: Cascade)
   player        Player      @relation(fields: [playerId], references: [id], onDelete: Cascade)
-}
-
-model GalleryDrawing {
-  id             String   @id @default(cuid())
-  matchId        String?
-  authorId       String
-  authorHandle   String
-  word           String
-  category       String
-  mode           String
-  strokes        Json     // StrokeEvent[] for fast vector replay
-  previewDataUrl String?
-  isPublic       Boolean  @default(true)
-  votesFunny     Int      @default(0)
-  votesPretty    Int      @default(0)
-  votesCreative  Int      @default(0)
-  votesHard      Int      @default(0)
-  votesBest      Int      @default(0)
-  voters         Json     @default("{}")
-  createdAt      DateTime @default(now())
-
-  author         Player       @relation(fields: [authorId], references: [id], onDelete: Cascade)
-  match          MatchRecord? @relation(fields: [matchId], references: [id], onDelete: SetNull)
 }
 
 model ModerationReport {

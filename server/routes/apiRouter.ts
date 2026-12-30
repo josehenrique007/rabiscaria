@@ -4,7 +4,7 @@ import { repository } from '../storage/repository.js';
 import { roomManager } from '../services/roomManager.js';
 import { getWordOfTheDay } from '../../shared/wordBank.js';
 import { buildMaskedWord, validateGuess } from '../services/wordValidator.js';
-import type { LiveEventDTO, VoteCategory } from '../../shared/types.js';
+import type { LiveEventDTO } from '../../shared/types.js';
 import { DEFAULT_ROOM_CONFIG } from '../../shared/constants.js';
 
 function extractToken(req: Request): string | null {
@@ -331,32 +331,6 @@ apiRouter.post('/templates', async (req: Request, res: Response) => {
     config: req.body.config,
   });
   res.json({ ok: true, template });
-});
-
-// Gallery
-apiRouter.get('/gallery', async (_req: Request, res: Response) => {
-  const drawings = await repository.listGallery();
-  res.json({ ok: true, drawings });
-});
-
-apiRouter.post('/gallery/:id/vote', async (req: Request, res: Response) => {
-  const profile = await repository.authenticateToken(extractToken(req));
-  if (!profile) {
-    res.status(401).json({ ok: false, error: 'Identifique-se para votar.' });
-    return;
-  }
-  const cat = String(req.body?.category || 'creative') as VoteCategory;
-  const allowed: VoteCategory[] = ['funny', 'pretty', 'creative', 'hard', 'best'];
-  if (!allowed.includes(cat)) {
-    res.status(400).json({ ok: false, error: 'Categoria de voto inválida.' });
-    return;
-  }
-  const updated = await repository.voteGalleryDrawing(
-    String(req.params.id),
-    profile.fullHandle,
-    cat
-  );
-  res.json({ ok: Boolean(updated), drawing: updated });
 });
 
 // Social
