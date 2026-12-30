@@ -1668,33 +1668,31 @@ export class RoomManager {
     const round = room.round;
     if (!round || !round.secretWord) return;
 
+    // Phrase hints are disabled across the entire game — hints only reveal masked letters!
+    if (!room.config.revealLettersGradually && !requestedByDrawer) {
+      return;
+    }
+
     const maxHints = room.config.maxHintsPerWord;
-    if (!requestedByDrawer && round.hints.length >= maxHints && !room.config.revealLettersGradually) {
+    if (!requestedByDrawer && maxHints <= 0) {
       return;
     }
 
-    // Reveal textual hint if available and under maxHintsPerWord
-    const availableWordHints = round.secretWord.hints ?? [];
-    if (round.hints.length < maxHints && round.hints.length < availableWordHints.length) {
-      round.hints.push(availableWordHints[round.hints.length]);
-      this.broadcastRoomState(room);
-      return;
-    }
+    const chars = [...round.secretWord.term];
+    const letterIndices = chars
+      .map((c, idx) => (c !== ' ' && c !== '-' ? idx : -1))
+      .filter((idx) => idx >= 0);
+    const maxByWordLen = Math.max(1, Math.floor(letterIndices.length * 0.45));
+    const effectiveCap = requestedByDrawer
+      ? maxByWordLen
+      : Math.min(maxHints, maxByWordLen);
 
-    // Otherwise reveal a random unrevealed letter (never reveal more than 45% of letters)
-    if (room.config.revealLettersGradually || requestedByDrawer) {
-      const chars = [...round.secretWord.term];
-      const letterIndices = chars
-        .map((c, idx) => (c !== ' ' && c !== '-' ? idx : -1))
-        .filter((idx) => idx >= 0);
-      const maxRevealed = Math.max(1, Math.floor(letterIndices.length * 0.45));
-      if (round.revealedIndices.size < maxRevealed) {
-        const unrevealed = letterIndices.filter((idx) => !round.revealedIndices.has(idx));
-        if (unrevealed.length > 0) {
-          const pick = unrevealed[Math.floor(Math.random() * unrevealed.length)];
-          round.revealedIndices.add(pick);
-          this.broadcastRoomState(room);
-        }
+    if (round.revealedIndices.size < effectiveCap) {
+      const unrevealed = letterIndices.filter((idx) => !round.revealedIndices.has(idx));
+      if (unrevealed.length > 0) {
+        const pick = unrevealed[Math.floor(Math.random() * unrevealed.length)];
+        round.revealedIndices.add(pick);
+        this.broadcastRoomState(room);
       }
     }
   }

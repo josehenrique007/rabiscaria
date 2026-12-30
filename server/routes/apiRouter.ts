@@ -3,7 +3,7 @@ import { metric } from '@vercel/functions';
 import { repository } from '../storage/repository.js';
 import { roomManager } from '../services/roomManager.js';
 import { getWordOfTheDay } from '../../shared/wordBank.js';
-import { validateGuess } from '../services/wordValidator.js';
+import { buildMaskedWord, validateGuess } from '../services/wordValidator.js';
 import type { LiveEventDTO, VoteCategory } from '../../shared/types.js';
 import { DEFAULT_ROOM_CONFIG } from '../../shared/constants.js';
 
@@ -125,6 +125,19 @@ apiRouter.get('/events', (_req: Request, res: Response) => {
   const endOfWeek = new Date(now.getTime() + 5 * 24 * 3600 * 1000);
   const endOfSeason = new Date(now.getTime() + 21 * 24 * 3600 * 1000);
 
+  const wotdChars = [...wordOfDay.term];
+  const wotdLetterIndices = wotdChars
+    .map((c, idx) => (c !== ' ' && c !== '-' ? idx : -1))
+    .filter((idx) => idx >= 0);
+  const wotdRevealed = new Set<number>();
+  if (wotdLetterIndices.length >= 2) {
+    wotdRevealed.add(wotdLetterIndices[0]);
+  }
+  if (wotdLetterIndices.length >= 6) {
+    wotdRevealed.add(wotdLetterIndices[wotdLetterIndices.length - 1]);
+  }
+  const wotdMasked = buildMaskedWord(wordOfDay.term, wotdRevealed, true).masked;
+
   const events: LiveEventDTO[] = [
     {
       id: 'evt-word-of-the-day',
@@ -132,13 +145,12 @@ apiRouter.get('/events', (_req: Request, res: Response) => {
       title: 'Palavra Secreta do Dia',
       subtitle: `Categoria: ${wordOfDay.category}`,
       description:
-        'Descubra a palavra diária do ateliê a partir da pista oficial e receba +120 XP e +150 pts no ranking!',
+        'Descubra a palavra diária do ateliê a partir das letras reveladas e receba +120 XP e +150 pts no ranking!',
       rewardXp: 120,
       rewardCosmetic: 'Selo de Evento',
       startsAt: now.toISOString(),
       endsAt: endOfDay.toISOString(),
-      wordOfTheDayHint:
-        wordOfDay.hints?.[0] || `Palavra com ${wordOfDay.term.length} caracteres (${wordOfDay.category})`,
+      wordOfTheDayHint: wotdMasked,
       wordOfTheDayLength: wordOfDay.term.replace(/\s+/g, '').length,
     },
     {

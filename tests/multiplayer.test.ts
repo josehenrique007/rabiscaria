@@ -65,6 +65,11 @@ describe('Rabiscaria — Multiplayer, PostgreSQL & Game Mechanics Integration', 
 
     expect(SEEDED_BRASILIDADES_WORDS.length).toBeGreaterThanOrEqual(75);
     expect(SEEDED_FANTASIA_WORDS.length).toBeGreaterThanOrEqual(75);
+
+    // Ensure phrase hints are completely removed across all built-in and seeded words
+    expect(BUILTIN_WORDS.every((w) => (w.hints ?? []).length === 0)).toBe(true);
+    expect(SEEDED_BRASILIDADES_WORDS.every((w) => (w.hints ?? []).length === 0)).toBe(true);
+    expect(SEEDED_FANTASIA_WORDS.every((w) => (w.hints ?? []).length === 0)).toBe(true);
   });
 
   it('enforces strict exact-word scoring while classifying near-misses as private close (QUASE) and unrelated words as wrong', () => {
@@ -230,7 +235,15 @@ describe('Rabiscaria — Multiplayer, PostgreSQL & Game Mechanics Integration', 
     // Ensure public room state sent to guesser does NOT expose the secret word!
     expect(JSON.stringify(latestBrunoState)).not.toContain(`"${secretTerm}"`);
     expect(latestBrunoState!.round?.maskedWord).toContain('_');
+    expect(latestBrunoState!.round?.hints).toEqual([]);
     expect(latestBrunoState!.round?.endsAt).toBeGreaterThan(latestBrunoState!.round!.startedAt);
+
+    // Triggering a hint must only reveal a letter in maskedWord and NEVER add a phrase hint
+    const maskBeforeHint = latestBrunoState!.round!.maskedWord;
+    s1.emit('round:request_drawer_hint');
+    await new Promise((r) => setTimeout(r, 120));
+    expect(latestBrunoState!.round?.hints).toEqual([]);
+    expect(latestBrunoState!.round?.maskedWord).not.toBe(maskBeforeHint);
 
     // 4. Real-time stroke synchronization from drawer to guesser
     const receivedStrokesOnBruno: unknown[] = [];

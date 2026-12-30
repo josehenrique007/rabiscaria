@@ -53,7 +53,7 @@ export const BUILTIN_WORDS: WordEntry[] = (() => {
     const byDiff = RAW_BANK[category];
     const seenInCategory = new Set<string>();
     for (const diff of ['easy', 'medium', 'hard', 'extreme'] as const) {
-      for (const [rawTerm, hint, rare] of byDiff[diff]) {
+      for (const [rawTerm, rare] of byDiff[diff]) {
         const term = formatDisplayTerm(rawTerm);
         const normKey = term
           .normalize('NFD')
@@ -66,7 +66,7 @@ export const BUILTIN_WORDS: WordEntry[] = (() => {
           category,
           difficulty: diff,
           synonyms: [],
-          hints: hint ? [hint.trim()] : [],
+          hints: [],
           rare: Boolean(rare),
         });
       }

@@ -52,9 +52,13 @@ export function WordPacksStudio({
   const handleImportBulk = () => {
     if (!bulkImportText.trim()) return;
     try {
-      // Support JSON array or line-by-line "Termo | sinônimo1, sinônimo2 | dica | dificuldade"
+      // Support JSON array or line-by-line "Palavra | dificuldade"
       if (bulkImportText.trim().startsWith('[')) {
-        const parsed = JSON.parse(bulkImportText) as WordEntry[];
+        const parsed = (JSON.parse(bulkImportText) as WordEntry[]).map((w) => ({
+          ...w,
+          synonyms: [],
+          hints: [],
+        }));
         if (Array.isArray(parsed) && parsed.length > 0) {
           setWords(parsed);
           setBulkImportText('');
@@ -67,16 +71,18 @@ export function WordPacksStudio({
         .map((l) => l.trim())
         .filter(Boolean);
       const imported: WordEntry[] = lines.map((line) => {
-        const [termPart, synPart, hintPart, diffPart] = line.split('|').map((s) => s?.trim() ?? '');
-        const diff = (['easy', 'medium', 'hard', 'extreme'].includes(diffPart)
-          ? diffPart
+        const parts = line.split('|').map((s) => s?.trim() ?? '');
+        const termPart = parts[0] ?? '';
+        const lastPart = parts[parts.length - 1] ?? '';
+        const diff = (['easy', 'medium', 'hard', 'extreme'].includes(lastPart)
+          ? lastPart
           : 'medium') as Exclude<Difficulty, 'random'>;
         return {
           term: termPart,
           category: categoryName || 'Personalizado',
           difficulty: diff,
-          synonyms: synPart ? synPart.split(',').map((s) => s.trim()).filter(Boolean) : [],
-          hints: hintPart ? [hintPart] : [],
+          synonyms: [],
+          hints: [],
         };
       });
       setWords((prev) => [...prev.filter((w) => w.term.trim()), ...imported]);
@@ -183,7 +189,7 @@ export function WordPacksStudio({
                 key={idx}
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: '1.1fr 1fr 100px auto',
+                  gridTemplateColumns: '1fr 110px auto',
                   gap: '0.4rem',
                   alignItems: 'center',
                 }}
@@ -195,21 +201,7 @@ export function WordPacksStudio({
                   value={w.term}
                   onChange={(e) => {
                     const copy = [...words];
-                    copy[idx] = { ...copy[idx], term: e.target.value };
-                    setWords(copy);
-                  }}
-                />
-                <input
-                  type="text"
-                  className="rbs-input"
-                  placeholder="Dica opcional"
-                  value={(w.hints ?? [])[0] ?? ''}
-                  onChange={(e) => {
-                    const copy = [...words];
-                    copy[idx] = {
-                      ...copy[idx],
-                      hints: e.target.value.trim() ? [e.target.value] : [],
-                    };
+                    copy[idx] = { ...copy[idx], term: e.target.value, hints: [] };
                     setWords(copy);
                   }}
                 />
@@ -265,7 +257,7 @@ export function WordPacksStudio({
             <textarea
               rows={3}
               className="rbs-input"
-              placeholder="Importar lista (1 por linha: Palavra | sinônimo1, sinônimo2 | dica | medium — ou cole JSON)"
+              placeholder="Importar lista (1 por linha: Palavra | medium — ou cole JSON)"
               value={bulkImportText}
               onChange={(e) => setBulkImportText(e.target.value)}
             />
@@ -548,8 +540,8 @@ export function EventsAndRankingsView({
 
             {ev.kind === 'word_of_the_day' && (
               <form style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }} onSubmit={submitWordOfTheDay}>
-                <div className="rbs-badge">
-                  Pista: {ev.wordOfTheDayHint} ({ev.wordOfTheDayLength} letras)
+                <div className="rbs-badge rbs-mono">
+                  Letras: {ev.wordOfTheDayHint} ({ev.wordOfTheDayLength} letras)
                 </div>
                 <div style={{ display: 'flex', gap: '0.45rem' }}>
                   <input

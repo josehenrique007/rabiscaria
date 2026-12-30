@@ -481,7 +481,7 @@ export function CreateRoomModal({
                     checked={cfg.allowDrawerHints}
                     onChange={(e) => patch({ allowDrawerHints: e.target.checked })}
                   />
-                  <span>Permitir que o desenhista acione dicas</span>
+                  <span>Permitir que o desenhista revele letras</span>
                 </label>
               </div>
 
@@ -494,7 +494,7 @@ export function CreateRoomModal({
                     checked={cfg.allowHints}
                     onChange={(e) => patch({ allowHints: e.target.checked })}
                   />
-                  <span>Ativar dicas durante a adivinhação</span>
+                  <span>Ativar revelação de letras na rodada</span>
                 </label>
                 <label className={styles.checkRow}>
                   <input
@@ -510,7 +510,7 @@ export function CreateRoomModal({
                     checked={cfg.revealLettersGradually}
                     onChange={(e) => patch({ revealLettersGradually: e.target.checked })}
                   />
-                  <span>Revelar letras gradualmente</span>
+                  <span>Revelar letras gradualmente pelo tempo</span>
                 </label>
                 <label className={styles.checkRow}>
                   <input
@@ -524,7 +524,7 @@ export function CreateRoomModal({
 
               <div className={styles.grid3}>
                 <label className={styles.field}>
-                  <span>Máximo de Dicas por Palavra</span>
+                  <span>Máximo de Letras Reveladas</span>
                   <input
                     type="number"
                     min={0}
@@ -535,7 +535,7 @@ export function CreateRoomModal({
                   />
                 </label>
                 <label className={styles.field}>
-                  <span>Intervalo entre Dicas (seg)</span>
+                  <span>Intervalo entre Letras (seg)</span>
                   <input
                     type="number"
                     min={8}

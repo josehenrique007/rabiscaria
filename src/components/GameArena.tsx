@@ -432,15 +432,6 @@ export function GameArena({
               </div>
             )}
 
-            {room.round.hints.length > 0 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', marginTop: '0.3rem' }}>
-                {room.round.hints.map((h, i) => (
-                  <span key={i} className="rbs-badge">
-                    Dica: {h}
-                  </span>
-                ))}
-              </div>
-            )}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
@@ -459,7 +450,7 @@ export function GameArena({
                   className="rbs-btn rbs-btn-sm"
                   onClick={() => socket.emit('round:request_drawer_hint')}
                 >
-                  Liberar Dica
+                  Revelar Letra
                 </button>
               )}
             <div

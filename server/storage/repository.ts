@@ -246,13 +246,16 @@ function upgradeSeededWordPacks(packs: WordPackDTO[] | undefined): WordPackDTO[]
   const defaults = createInitialSeedState().wordPacks;
   if (!packs || packs.length === 0) return defaults;
   const result = packs.map((p) => {
-    if ((p.id === 'pack-brasilidades' || p.code === 'BRASIL26') && p.words.length < 75) {
+    if (p.id === 'pack-brasilidades' || p.code === 'BRASIL26') {
       return { ...p, words: SEEDED_BRASILIDADES_WORDS };
     }
-    if ((p.id === 'pack-fantasia' || p.code === 'EPICO77') && p.words.length < 75) {
+    if (p.id === 'pack-fantasia' || p.code === 'EPICO77') {
       return { ...p, words: SEEDED_FANTASIA_WORDS };
     }
-    return p;
+    return {
+      ...p,
+      words: (p.words ?? []).map((w) => ({ ...w, hints: [] })),
+    };
   });
   for (const def of defaults) {
     if (!result.some((r) => r.code === def.code)) {
@@ -1164,8 +1167,8 @@ export class GameRepository {
         term: w.term.trim(),
         category: (w.category || params.categoryName || 'Personalizado').trim(),
         difficulty: w.difficulty || 'medium',
-        synonyms: (w.synonyms ?? []).map((s) => s.trim()).filter(Boolean),
-        hints: (w.hints ?? []).map((h) => h.trim()).filter(Boolean),
+        synonyms: [],
+        hints: [],
         rare: Boolean(w.rare),
       }));
 
