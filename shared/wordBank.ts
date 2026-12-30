@@ -668,12 +668,12 @@ export const BUILTIN_WORDS: WordEntry[] = (() => {
   const entries: WordEntry[] = [];
   for (const [category, byDiff] of Object.entries(RAW_BANK)) {
     for (const diff of ['easy', 'medium', 'hard', 'extreme'] as const) {
-      for (const [term, synonyms, hints, rare] of byDiff[diff]) {
+      for (const [term, _unusedSynonyms, hints, rare] of byDiff[diff]) {
         entries.push({
           term: term.trim(),
           category,
           difficulty: diff,
-          synonyms: synonyms ?? [],
+          synonyms: [],
           hints: hints ?? [],
           rare: Boolean(rare),
         });

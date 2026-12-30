@@ -133,7 +133,7 @@ export function WordPacksStudio({
       <div>
         <h1>Estúdio de Pacotes de Palavras & Comunidade</h1>
         <p style={{ margin: '0.2rem 0 0', color: 'var(--text-secondary)' }}>
-          Crie categorias próprias, cadastre sinônimos aceitos pelo validador inteligente, importe/exporte listas e jogue com pacotes da comunidade.
+          Crie categorias próprias com validação exata da palavra (ignorando apenas acentos e maiúsculas/minúsculas), importe/exporte listas e jogue com pacotes da comunidade.
         </p>
       </div>
 
@@ -191,7 +191,7 @@ export function WordPacksStudio({
                 <input
                   type="text"
                   className="rbs-input"
-                  placeholder="Palavra principal"
+                  placeholder="Palavra exata"
                   value={w.term}
                   onChange={(e) => {
                     const copy = [...words];
@@ -202,13 +202,13 @@ export function WordPacksStudio({
                 <input
                   type="text"
                   className="rbs-input"
-                  placeholder="Sinônimos (vírgula)"
-                  value={(w.synonyms ?? []).join(', ')}
+                  placeholder="Dica opcional"
+                  value={(w.hints ?? [])[0] ?? ''}
                   onChange={(e) => {
                     const copy = [...words];
                     copy[idx] = {
                       ...copy[idx],
-                      synonyms: e.target.value.split(',').map((s) => s.trim()),
+                      hints: e.target.value.trim() ? [e.target.value] : [],
                     };
                     setWords(copy);
                   }}
@@ -848,8 +848,8 @@ export function TutorialModal({
       body: 'Use lápis, pincéis caligráficos/spray, balde de tinta, formas geométricas, conta-gotas, zoom e paletas personalizadas. Seus traços são transmitidos em tempo real com precisão para computadores, tablets e celulares.',
     },
     {
-      title: '4. Respostas Inteligentes, Replay e Personalização Total',
-      body: 'O servidor valida acentos, maiúsculas, plural/singular e sinônimos, impedindo trapaças. Ao fim de cada rodada, assista ao replay acelerado, vote nos melhores desenhos e personalize 6 temas visuais completos na aba Configurações!',
+      title: '4. Validação Exata no Servidor, Replay e Personalização Total',
+      body: 'Você deve escrever a palavra exata (ignorando apenas acentos e maiúsculas/minúsculas — ex.: "Pokémon" aceita "pokemon", mas não "pukemon", "pokemons" ou "pikachu"). Ao fim da rodada, assista ao replay acelerado e personalize 6 temas visuais na aba Configurações!',
     },
   ];
 

@@ -26,7 +26,7 @@
 
 5. **25 Categorias Oficiais + Estúdio de Pacotes de Palavras**
    - Banco estruturado em 25 categorias e 4 níveis de dificuldade (`Fácil`, `Médio`, `Difícil`, `Extremo` + `Aleatória`).
-   - Validador inteligente em português no servidor: normaliza maiúsculas/minúsculas, acentuação, singular/plural e sinônimos cadastrados sem expor a palavra secreta ao cliente.
+   - Validador estrito no servidor: exige a palavra exata (ignorando apenas maiúsculas/minúsculas e acentuação — ex.: `Pokémon` aceita `pokemon`, mas rejeita erros de escrita como `pukemon`, plurais como `pokemons` ou nomes relacionados como `pikachu`), sem jamais expor a palavra secreta ao cliente.
    - Criação, edição, importação/exportação JSON, compartilhamento, curtidas e denúncia/moderação de pacotes da comunidade.
 
 6. **Replay Vetorial Rápido, Galeria, Perfil, Amigos & Eventos**

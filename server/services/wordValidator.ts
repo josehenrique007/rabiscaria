@@ -28,63 +28,13 @@ export function normalizeAnswer(raw: string): string {
     .trim();
 }
 
-export function singularizeTokenPtBr(token: string): string {
-  if (token.length <= 3) return token;
-  if (token.endsWith('oes') || token.endsWith('aes') || token.endsWith('aos')) {
-    return token.slice(0, -3) + 'ao';
-  }
-  if (token.endsWith('ns') && token.length > 4) {
-    return token.slice(0, -2) + 'm';
-  }
-  if (token.endsWith('eis') && token.length > 4) {
-    return token.slice(0, -3) + 'el';
-  }
-  if (token.endsWith('ois') && token.length > 4) {
-    return token.slice(0, -3) + 'ol';
-  }
-  if (token.endsWith('uis') && token.length > 4) {
-    return token.slice(0, -3) + 'ul';
-  }
-  if ((token.endsWith('res') || token.endsWith('zes') || token.endsWith('ses')) && token.length > 4) {
-    // Keep common words ending in 's' singularized reliably
-    return token.slice(0, -2);
-  }
-  if (token.endsWith('s') && !token.endsWith('ss') && !token.endsWith('us') && !token.endsWith('is')) {
-    return token.slice(0, -1);
-  }
-  return token;
-}
-
-export function canonicalizePhrasePtBr(raw: string): string {
-  const norm = normalizeAnswer(raw);
-  if (!norm) return '';
-  return norm
-    .split(' ')
-    .map((tok) => singularizeTokenPtBr(tok))
-    .join(' ');
-}
-
-function levenshteinDistance(a: string, b: string): number {
-  if (a === b) return 0;
-  if (Math.abs(a.length - b.length) > 2) return 99;
-  const dp: number[][] = Array.from({ length: a.length + 1 }, () =>
-    new Array<number>(b.length + 1).fill(0)
-  );
-  for (let i = 0; i <= a.length; i++) dp[i][0] = i;
-  for (let j = 0; j <= b.length; j++) dp[0][j] = j;
-  for (let i = 1; i <= a.length; i++) {
-    for (let j = 1; j <= b.length; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      dp[i][j] = Math.min(
-        dp[i - 1][j] + 1,
-        dp[i][j - 1] + 1,
-        dp[i - 1][j - 1] + cost
-      );
-    }
-  }
-  return dp[a.length][b.length];
-}
-
+/**
+ * Validação estrita da palavra secreta:
+ * - Aceita apenas a grafia exata da palavra (ignorando somente maiúsculas/minúsculas,
+ *   acentuação e espaços extras — ex.: "Pokémon" aceita "pokemon" ou "POKÉMON").
+ * - Rejeita erros de digitação ("pukemon"), plural/singular diferente ("pokemons")
+ *   e sinônimos, exemplos ou nomes relacionados ("pikachu").
+ */
 export function validateGuess(
   rawGuess: string,
   word: WordEntry
@@ -92,24 +42,10 @@ export function validateGuess(
   const guessNorm = normalizeAnswer(rawGuess);
   if (!guessNorm) return 'wrong';
 
-  const guessCanon = canonicalizePhrasePtBr(rawGuess);
-  const candidates = [word.term, ...(word.synonyms ?? [])];
+  const targetNorm = normalizeAnswer(word.term);
+  if (!targetNorm) return 'wrong';
 
-  for (const candidate of candidates) {
-    const candNorm = normalizeAnswer(candidate);
-    const candCanon = canonicalizePhrasePtBr(candidate);
-    if (guessNorm === candNorm || (guessCanon && guessCanon === candCanon)) {
-      return 'exact';
-    }
-  }
-
-  // Only signal 'close' privately (never awards points!) when 1 typo away on >= 5-char target
-  const mainNorm = normalizeAnswer(word.term);
-  if (mainNorm.length >= 5 && levenshteinDistance(guessNorm, mainNorm) === 1) {
-    return 'close';
-  }
-
-  return 'wrong';
+  return guessNorm === targetNorm ? 'exact' : 'wrong';
 }
 
 export function containsInappropriateContent(raw: string): boolean {

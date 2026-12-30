@@ -47,25 +47,32 @@ describe('Rabiscaria — Multiplayer, PostgreSQL & Game Mechanics Integration', 
     });
   }
 
-  it('normalizes accents, case, plural/singular and registered synonyms in Portuguese', () => {
-    const word: WordEntry = {
+  it('enforces strict exact-word spelling (ignoring only accents and case; rejecting typos, plurals, and related names)', () => {
+    const pokemonWord: WordEntry = {
+      term: 'Pokémon',
+      category: 'Jogos',
+      difficulty: 'medium',
+      synonyms: ['pikachu'], // Even if present, must NOT be accepted
+    };
+    expect(validateGuess('pokemon', pokemonWord)).toBe('exact');
+    expect(validateGuess('Pokémon', pokemonWord)).toBe('exact');
+    expect(validateGuess('POKEMON', pokemonWord)).toBe('exact');
+    expect(validateGuess('pukemon', pokemonWord)).toBe('wrong');
+    expect(validateGuess('pokemons', pokemonWord)).toBe('wrong');
+    expect(validateGuess('pokémons', pokemonWord)).toBe('wrong');
+    expect(validateGuess('pikachu', pokemonWord)).toBe('wrong');
+    expect(validateGuess('charizard', pokemonWord)).toBe('wrong');
+
+    const umbrella: WordEntry = {
       term: 'Guarda-chuva',
       category: 'Objetos',
       difficulty: 'easy',
       synonyms: ['sombrinha'],
     };
-    expect(validateGuess('GUARDA CHUVA', word)).toBe('exact');
-    expect(validateGuess('guarda-chuvas', word)).toBe('exact');
-    expect(validateGuess('Sombrinhas', word)).toBe('exact');
-    expect(validateGuess('bicicleta', word)).toBe('wrong');
-
-    const lion: WordEntry = {
-      term: 'Vulcão',
-      category: 'Natureza',
-      difficulty: 'easy',
-    };
-    expect(validateGuess('vulcao', lion)).toBe('exact');
-    expect(validateGuess('vulcões', lion)).toBe('exact');
+    expect(validateGuess('GUARDA-CHUVA', umbrella)).toBe('exact');
+    expect(validateGuess('guarda chuva', umbrella)).toBe('exact');
+    expect(validateGuess('guarda-chuvas', umbrella)).toBe('wrong');
+    expect(validateGuess('sombrinha', umbrella)).toBe('wrong');
   });
 
   it('registers unique Nome#001 identities, prevents hijacking, and persists to database', async () => {
