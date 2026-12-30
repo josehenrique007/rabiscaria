@@ -28,12 +28,62 @@ export function normalizeAnswer(raw: string): string {
     .trim();
 }
 
+function singularizePtBrForCloseCheck(token: string): string {
+  if (token.length <= 3) return token;
+  if (token.endsWith('oes') || token.endsWith('aes') || token.endsWith('aos')) {
+    return token.slice(0, -3) + 'ao';
+  }
+  if (token.endsWith('ns') && token.length > 4) {
+    return token.slice(0, -2) + 'm';
+  }
+  if (token.endsWith('eis') && token.length > 4) {
+    return token.slice(0, -3) + 'el';
+  }
+  if (token.endsWith('ois') && token.length > 4) {
+    return token.slice(0, -3) + 'ol';
+  }
+  if ((token.endsWith('res') || token.endsWith('zes') || token.endsWith('ses')) && token.length > 4) {
+    return token.slice(0, -2);
+  }
+  if (token.endsWith('s') && !token.endsWith('ss') && !token.endsWith('us') && !token.endsWith('is')) {
+    return token.slice(0, -1);
+  }
+  return token;
+}
+
+function damerauLevenshtein(a: string, b: string): number {
+  if (a === b) return 0;
+  if (Math.abs(a.length - b.length) > 3) return 99;
+  const lenA = a.length;
+  const lenB = b.length;
+  const dp: number[][] = Array.from({ length: lenA + 1 }, () =>
+    new Array<number>(lenB + 1).fill(0)
+  );
+  for (let i = 0; i <= lenA; i++) dp[i][0] = i;
+  for (let j = 0; j <= lenB; j++) dp[0][j] = j;
+
+  for (let i = 1; i <= lenA; i++) {
+    for (let j = 1; j <= lenB; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(
+        dp[i - 1][j] + 1,
+        dp[i][j - 1] + 1,
+        dp[i - 1][j - 1] + cost
+      );
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        dp[i][j] = Math.min(dp[i][j], dp[i - 2][j - 2] + 1);
+      }
+    }
+  }
+  return dp[lenA][lenB];
+}
+
 /**
- * Validação estrita da palavra secreta:
- * - Aceita apenas a grafia exata da palavra (ignorando somente maiúsculas/minúsculas,
- *   acentuação e espaços extras — ex.: "Pokémon" aceita "pokemon" ou "POKÉMON").
- * - Rejeita erros de digitação ("pukemon"), plural/singular diferente ("pokemons")
- *   e sinônimos, exemplos ou nomes relacionados ("pikachu").
+ * Validação estrita + detecção privada de "QUASE":
+ * - 'exact': Somente a palavra exata (ignorando apenas acentos e maiúsculas/minúsculas). Pontua.
+ * - 'close': Quando quase acertou (ex.: erro de 1-2 letras como "pukemon" ou plural/singular como "pokemons").
+ *            NÃO pontua, OCULTA a mensagem para os outros jogadores e exibe apenas para quem enviou com aviso "QUASE".
+ * - 'wrong': Palpite incorreto comum (ex.: "pikachu").
  */
 export function validateGuess(
   rawGuess: string,
@@ -45,7 +95,47 @@ export function validateGuess(
   const targetNorm = normalizeAnswer(word.term);
   if (!targetNorm) return 'wrong';
 
-  return guessNorm === targetNorm ? 'exact' : 'wrong';
+  if (guessNorm === targetNorm) {
+    return 'exact';
+  }
+
+  // Compare without spaces as well (e.g. "guardachuva" vs "guarda chuva")
+  const guessCompact = guessNorm.replace(/\s+/g, '');
+  const targetCompact = targetNorm.replace(/\s+/g, '');
+  if (guessCompact === targetCompact) {
+    return 'close';
+  }
+
+  // Plural / singular variation of the exact word (e.g. "pokemons" / "vulcoes" / "guarda chuvas")
+  const guessSing = guessNorm.split(' ').map(singularizePtBrForCloseCheck).join(' ');
+  const targetSing = targetNorm.split(' ').map(singularizePtBrForCloseCheck).join(' ');
+  const stripS = (w: string) => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w);
+  const guessNoS = guessNorm.split(' ').map(stripS).join(' ');
+  const targetNoS = targetNorm.split(' ').map(stripS).join(' ');
+  if (guessSing === targetSing || guessNoS === targetNoS) {
+    return 'close';
+  }
+
+  // Avoid flagging 1-2 character chat messages ("oi", "ok") as near-misses
+  if (guessCompact.length < 3 || targetCompact.length < 3) {
+    return 'wrong';
+  }
+
+  const guessSingCompact = guessSing.replace(/\s+/g, '');
+  const targetSingCompact = targetSing.replace(/\s+/g, '');
+  const guessNoSCompact = guessNoS.replace(/\s+/g, '');
+  const targetNoSCompact = targetNoS.replace(/\s+/g, '');
+  const isMultiWord = targetNorm.includes(' ');
+  const maxCloseDist = !isMultiWord && targetCompact.length >= 9 ? 2 : 1;
+
+  const distRaw = damerauLevenshtein(guessCompact, targetCompact);
+  const distSing = damerauLevenshtein(guessSingCompact, targetSingCompact);
+  const distNoS = damerauLevenshtein(guessNoSCompact, targetNoSCompact);
+  if (Math.min(distRaw, distSing, distNoS) <= maxCloseDist) {
+    return 'close';
+  }
+
+  return 'wrong';
 }
 
 export function containsInappropriateContent(raw: string): boolean {

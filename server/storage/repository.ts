@@ -36,6 +36,10 @@ import {
   DEFAULT_ROOM_CONFIG,
   LAB_COMMUNITY_PRESETS,
 } from '../../shared/constants.js';
+import {
+  SEEDED_BRASILIDADES_WORDS,
+  SEEDED_FANTASIA_WORDS,
+} from '../../shared/words/seededPacks.js';
 
 const SESSION_SECRET =
   process.env.SESSION_SECRET || 'rabiscaria-atelier-hmac-default-secret-2026';
@@ -196,36 +200,7 @@ function createInitialSeedState(): FallbackState {
         upvotes: 18,
         authorHandle: 'Curadoria#001',
         createdAt: now,
-        words: [
-          {
-            term: 'Vira-lata caramelo',
-            category: 'Brasilidades',
-            difficulty: 'easy',
-            synonyms: ['cachorro caramelo', 'caramelo'],
-            hints: ['Patrimônio afetivo das calçadas brasileiras'],
-          },
-          {
-            term: 'Combi da feira',
-            category: 'Brasilidades',
-            difficulty: 'medium',
-            synonyms: ['kombi', 'feira livre'],
-            hints: ['Perua clássica vendendo frutas ou pastel'],
-          },
-          {
-            term: 'Chuveiro elétrico',
-            category: 'Brasilidades',
-            difficulty: 'medium',
-            synonyms: ['chuveiro lorenzetti'],
-            hints: ['Modo verão e modo inverno no banheiro'],
-          },
-          {
-            term: 'Gambiarra',
-            category: 'Brasilidades',
-            difficulty: 'hard',
-            synonyms: ['improviso'],
-            hints: ['Conserto criativo feito com arame ou fita'],
-          },
-        ],
+        words: SEEDED_BRASILIDADES_WORDS,
       },
       {
         id: 'pack-fantasia',
@@ -240,37 +215,7 @@ function createInitialSeedState(): FallbackState {
         upvotes: 14,
         authorHandle: 'Alquimista#042',
         createdAt: now,
-        words: [
-          {
-            term: 'Fênix',
-            category: 'Fantasia',
-            difficulty: 'medium',
-            synonyms: ['ave fenix'],
-            hints: ['Pássaro de fogo que renasce das cinzas'],
-          },
-          {
-            term: 'Caldeirão de poção',
-            category: 'Fantasia',
-            difficulty: 'easy',
-            synonyms: ['caldeirao'],
-            hints: ['Panela borbulhante de bruxa'],
-          },
-          {
-            term: 'Excalibur',
-            category: 'Fantasia',
-            difficulty: 'hard',
-            synonyms: ['espada na pedra'],
-            hints: ['Espada lendária cravada na rocha'],
-          },
-          {
-            term: 'Kraken',
-            category: 'Fantasia',
-            difficulty: 'extreme',
-            synonyms: ['monstro marinho'],
-            hints: ['Lula colossal puxando um navio antigo'],
-            rare: true,
-          },
-        ],
+        words: SEEDED_FANTASIA_WORDS,
       },
     ],
     templates: LAB_COMMUNITY_PRESETS.map((p, idx) => ({
@@ -295,6 +240,26 @@ function createInitialSeedState(): FallbackState {
     gallery: [],
     reports: [],
   };
+}
+
+function upgradeSeededWordPacks(packs: WordPackDTO[] | undefined): WordPackDTO[] {
+  const defaults = createInitialSeedState().wordPacks;
+  if (!packs || packs.length === 0) return defaults;
+  const result = packs.map((p) => {
+    if ((p.id === 'pack-brasilidades' || p.code === 'BRASIL26') && p.words.length < 75) {
+      return { ...p, words: SEEDED_BRASILIDADES_WORDS };
+    }
+    if ((p.id === 'pack-fantasia' || p.code === 'EPICO77') && p.words.length < 75) {
+      return { ...p, words: SEEDED_FANTASIA_WORDS };
+    }
+    return p;
+  });
+  for (const def of defaults) {
+    if (!result.some((r) => r.code === def.code)) {
+      result.push(def);
+    }
+  }
+  return result;
 }
 
 export class GameRepository {
@@ -345,6 +310,7 @@ export class GameRepository {
           ...createInitialSeedState(),
           ...parsed,
           players: parsed.players ?? {},
+          wordPacks: upgradeSeededWordPacks(parsed.wordPacks),
         };
         return;
       }
@@ -358,6 +324,7 @@ export class GameRepository {
               ...createInitialSeedState(),
               ...parsed,
               players: parsed.players ?? {},
+              wordPacks: upgradeSeededWordPacks(parsed.wordPacks),
             };
           }
         }

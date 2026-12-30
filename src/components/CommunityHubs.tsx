@@ -848,8 +848,8 @@ export function TutorialModal({
       body: 'Use lápis, pincéis caligráficos/spray, balde de tinta, formas geométricas, conta-gotas, zoom e paletas personalizadas. Seus traços são transmitidos em tempo real com precisão para computadores, tablets e celulares.',
     },
     {
-      title: '4. Validação Exata no Servidor, Replay e Personalização Total',
-      body: 'Você deve escrever a palavra exata (ignorando apenas acentos e maiúsculas/minúsculas — ex.: "Pokémon" aceita "pokemon", mas não "pukemon", "pokemons" ou "pikachu"). Ao fim da rodada, assista ao replay acelerado e personalize 6 temas visuais na aba Configurações!',
+      title: '4. Validação Exata, Aviso Privado "QUASE" e Personalização',
+      body: 'Para pontuar, escreva a palavra exata (ignorando apenas acentos e maiúsculas/minúsculas — ex.: "Pokémon" aceita "pokemon"). Se quase acertar (como "pukemon" ou "pokemons"), seu palpite fica oculto para os outros jogadores e aparece só para você com o aviso QUASE!',
     },
   ];
 

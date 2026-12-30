@@ -24,9 +24,9 @@
    - Lápis, 4 estilos de pincel (redondo, marcador, caligráfico e spray), borracha, limpeza de área, balde de tinta (*flood fill*), linha reta, retângulo, círculo, conta-gotas, controle de espessura e opacidade, zoom, movimentação (*pan*), desfazer/refazer, paletas personalizadas salvas e cursor remoto sincronizado.
    - Suporte unificado via `PointerEvents` para mouse, telas *touch* e canetas digitais.
 
-5. **25 Categorias Oficiais + Estúdio de Pacotes de Palavras**
-   - Banco estruturado em 25 categorias e 4 níveis de dificuldade (`Fácil`, `Médio`, `Difícil`, `Extremo` + `Aleatória`).
-   - Validador estrito no servidor: exige a palavra exata (ignorando apenas maiúsculas/minúsculas e acentuação — ex.: `Pokémon` aceita `pokemon`, mas rejeita erros de escrita como `pukemon`, plurais como `pokemons` ou nomes relacionados como `pikachu`), sem jamais expor a palavra secreta ao cliente.
+5. **25 Categorias Oficiais (1.920 Palavras — 80 por Grupo) + Estúdio de Pacotes**
+   - Banco estruturado em 24 categorias temáticas com **80 palavras únicas cada** (1.920 palavras + modo `Misturado`) e 4 níveis de dificuldade (`Fácil`, `Médio`, `Difícil`, `Extremo` + `Aleatória`), além de pacotes curados com 76 palavras cada.
+   - Validador estrito + sistema privado **QUASE** no servidor: exige a palavra exata para pontuar (ignorando apenas maiúsculas/minúsculas e acentuação — ex.: `Pokémon` aceita `pokemon`). Quando o jogador quase acerta (`pukemon`, `pokemons`), o servidor **oculta a palavra para os demais jogadores**, exibe a tentativa apenas para ele e dispara o aviso **QUASE**; nomes diferentes (`pikachu`) seguem como palpite incorreto comum.
    - Criação, edição, importação/exportação JSON, compartilhamento, curtidas e denúncia/moderação de pacotes da comunidade.
 
 6. **Replay Vetorial Rápido, Galeria, Perfil, Amigos & Eventos**

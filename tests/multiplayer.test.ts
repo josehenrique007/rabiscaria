@@ -2,8 +2,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AddressInfo } from 'node:net';
 import { io as createClient, type Socket as ClientSocket } from 'socket.io-client';
 import { createRabiscariaServer } from '../server/index.js';
-import { validateGuess } from '../server/services/wordValidator.js';
-import type { RoomStateDTO, WordEntry } from '../shared/types.js';
+import { normalizeAnswer, validateGuess } from '../server/services/wordValidator.js';
+import { BUILTIN_WORDS, OFFICIAL_CATEGORIES } from '../shared/wordBank.js';
+import {
+  SEEDED_BRASILIDADES_WORDS,
+  SEEDED_FANTASIA_WORDS,
+} from '../shared/words/seededPacks.js';
+import type { ChatMessage, RoomStateDTO, WordEntry } from '../shared/types.js';
 
 describe('Rabiscaria — Multiplayer, PostgreSQL & Game Mechanics Integration', () => {
   let baseUrl = '';
@@ -47,7 +52,22 @@ describe('Rabiscaria — Multiplayer, PostgreSQL & Game Mechanics Integration', 
     });
   }
 
-  it('enforces strict exact-word spelling (ignoring only accents and case; rejecting typos, plurals, and related names)', () => {
+  it('guarantees at least 75 unique words in every single word group and seeded pack', () => {
+    const thematicCategories = OFFICIAL_CATEGORIES.filter((c) => c !== 'Misturado');
+    expect(thematicCategories.length).toBe(24);
+
+    for (const cat of thematicCategories) {
+      const wordsInCat = BUILTIN_WORDS.filter((w) => w.category === cat);
+      const uniqueNormalized = new Set(wordsInCat.map((w) => normalizeAnswer(w.term)));
+      expect(wordsInCat.length, `Categoria "${cat}" deve ter >= 75 palavras`).toBeGreaterThanOrEqual(75);
+      expect(uniqueNormalized.size, `Categoria "${cat}" não deve ter duplicatas`).toBeGreaterThanOrEqual(75);
+    }
+
+    expect(SEEDED_BRASILIDADES_WORDS.length).toBeGreaterThanOrEqual(75);
+    expect(SEEDED_FANTASIA_WORDS.length).toBeGreaterThanOrEqual(75);
+  });
+
+  it('enforces strict exact-word scoring while classifying near-misses as private close (QUASE) and unrelated words as wrong', () => {
     const pokemonWord: WordEntry = {
       term: 'Pokémon',
       category: 'Jogos',
@@ -57,9 +77,10 @@ describe('Rabiscaria — Multiplayer, PostgreSQL & Game Mechanics Integration', 
     expect(validateGuess('pokemon', pokemonWord)).toBe('exact');
     expect(validateGuess('Pokémon', pokemonWord)).toBe('exact');
     expect(validateGuess('POKEMON', pokemonWord)).toBe('exact');
-    expect(validateGuess('pukemon', pokemonWord)).toBe('wrong');
-    expect(validateGuess('pokemons', pokemonWord)).toBe('wrong');
-    expect(validateGuess('pokémons', pokemonWord)).toBe('wrong');
+    expect(validateGuess('pukemon', pokemonWord)).toBe('close');
+    expect(validateGuess('pokemons', pokemonWord)).toBe('close');
+    expect(validateGuess('pokémons', pokemonWord)).toBe('close');
+    expect(validateGuess('pukemons', pokemonWord)).toBe('close');
     expect(validateGuess('pikachu', pokemonWord)).toBe('wrong');
     expect(validateGuess('charizard', pokemonWord)).toBe('wrong');
 
@@ -71,8 +92,16 @@ describe('Rabiscaria — Multiplayer, PostgreSQL & Game Mechanics Integration', 
     };
     expect(validateGuess('GUARDA-CHUVA', umbrella)).toBe('exact');
     expect(validateGuess('guarda chuva', umbrella)).toBe('exact');
-    expect(validateGuess('guarda-chuvas', umbrella)).toBe('wrong');
+    expect(validateGuess('guardachuva', umbrella)).toBe('close');
+    expect(validateGuess('guarda-chuvas', umbrella)).toBe('close');
     expect(validateGuess('sombrinha', umbrella)).toBe('wrong');
+
+    const shortWord: WordEntry = {
+      term: 'Boi',
+      category: 'Animais',
+      difficulty: 'easy',
+    };
+    expect(validateGuess('oi', shortWord)).toBe('wrong');
   });
 
   it('registers unique Nome#001 identities, prevents hijacking, and persists to database', async () => {
@@ -233,12 +262,48 @@ describe('Rabiscaria — Multiplayer, PostgreSQL & Game Mechanics Integration', 
     });
     expect(leakAttempt.ok).toBe(false);
 
-    // 6. Guesser submits the correct guess (case-insensitive & accent-insensitive)
+    // 6. Near-miss ("QUASE") must be hidden from other players, shown privately to guesser, and award 0 points
     const normalizedGuess = secretTerm
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase();
+    const nearMissText = `${normalizedGuess}x`;
 
+    const anaChatMessages: ChatMessage[] = [];
+    let anaReceivedPrivateClose = false;
+    let brunoPrivateClosePayload: { guess?: string; label?: string; text: string } | null = null;
+
+    s1.on('chat:message', (m: ChatMessage) => {
+      anaChatMessages.push(m);
+    });
+    s1.on('chat:private_close_guess', () => {
+      anaReceivedPrivateClose = true;
+    });
+    s2.on('chat:private_close_guess', (d: { guess?: string; label?: string; text: string }) => {
+      brunoPrivateClosePayload = d;
+    });
+
+    const closeRes = await emitWithAck<{ ok: boolean; close?: boolean; correct?: boolean }>(
+      s2,
+      'chat:send',
+      { text: nearMissText }
+    );
+    await new Promise((r) => setTimeout(r, 120));
+
+    expect(closeRes.ok).toBe(true);
+    expect(closeRes.close).toBe(true);
+    expect(closeRes.correct).toBeUndefined();
+    expect(brunoPrivateClosePayload).not.toBeNull();
+    expect(brunoPrivateClosePayload!.label).toBe('QUASE');
+    expect(brunoPrivateClosePayload!.guess).toBe(nearMissText);
+    expect(anaReceivedPrivateClose).toBe(false);
+    expect(anaChatMessages.some((m) => m.text.includes(nearMissText))).toBe(false);
+    expect(latestBrunoState!.messages.some((m) => m.text.includes(nearMissText))).toBe(false);
+    expect(
+      latestBrunoState!.participants.find((p) => p.handle === 'Bruno#202')?.score
+    ).toBe(0);
+
+    // 7. Guesser submits the exact word (case-insensitive & accent-insensitive)
     const guessRes = await emitWithAck<{ ok: boolean; correct?: boolean }>(s2, 'chat:send', {
       text: normalizedGuess,
     });

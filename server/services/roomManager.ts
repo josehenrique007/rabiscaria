@@ -838,6 +838,7 @@ export class RoomManager {
               kind: 'warning',
               text: 'Espectadores não podem enviar palpites no chat.',
             });
+            ack?.({ ok: false, error: 'Espectadores não podem enviar palpites.' });
             return;
           }
           this.pushChatMessage(room, {
@@ -902,6 +903,7 @@ export class RoomManager {
               kind: 'info',
               text: 'Você já acertou! Não revele a palavra para quem ainda está tentando.',
             });
+            ack?.({ ok: false, error: 'Não revele a palavra secreta no chat.' });
             return;
           }
           this.pushChatMessage(room, {
@@ -940,7 +942,13 @@ export class RoomManager {
 
         if (result === 'close') {
           socket.emit('chat:private_close_guess', {
-            text: `"${text}" está muito perto! Verifique a grafia.`,
+            id: crypto.randomUUID(),
+            guess: text,
+            label: 'QUASE',
+            senderHandle: participant.handle,
+            senderAvatar: participant.avatarId,
+            text: `QUASE! "${text}" está muito perto.`,
+            timestamp: Date.now(),
           });
           // Do NOT broadcast close guess text publicly so we don't leak the word to other players!
           ack?.({ ok: true, close: true });

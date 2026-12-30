@@ -57,6 +57,13 @@ class SoundEngine {
     this.playTone(783.99, 0.18, 'sine', vol, 0.16);
   }
 
+  playClose(prefs: PlayerPreferences): void {
+    if (!prefs.sfxEnabled) return;
+    const vol = prefs.masterVolume * prefs.sfxVolume * 0.22;
+    this.playTone(440, 0.09, 'triangle', vol, 0);
+    this.playTone(493.88, 0.13, 'triangle', vol, 0.09);
+  }
+
   playJoinLeave(prefs: PlayerPreferences, joined: boolean): void {
     if (!prefs.sfxEnabled || !prefs.joinLeaveSoundEnabled || prefs.muteNotifications) return;
     const vol = prefs.masterVolume * prefs.sfxVolume * 0.18;

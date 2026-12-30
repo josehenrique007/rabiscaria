@@ -53,13 +53,17 @@ export function GameArena({
   >([]);
   const [mySecretWord, setMySecretWord] = useState<string | null>(null);
   const [guessedBanner, setGuessedBanner] = useState<{ word: string; points: number } | null>(null);
-  const [closeHint, setCloseHint] = useState<string | null>(null);
+  const [closeBanner, setCloseBanner] = useState<{ id: string; guess: string } | null>(null);
+  const [privateCloseMessages, setPrivateCloseMessages] = useState<
+    Array<{ id: string; guess: string; senderHandle: string; timestamp: number }>
+  >([]);
   const [chatInput, setChatInput] = useState<string>('');
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
   const [showEditRoomModal, setShowEditRoomModal] = useState<boolean>(false);
   const [showAdminDrawer, setShowAdminDrawer] = useState<boolean>(false);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const closeTimerRef = useRef<number | null>(null);
 
   const myParticipant = useMemo(
     () => room.participants.find((p) => p.handle === me.fullHandle) ?? null,
@@ -83,6 +87,7 @@ export function GameArena({
       setWordChoices(data.choices || []);
       setMySecretWord(null);
       setGuessedBanner(null);
+      setCloseBanner(null);
     };
 
     const onSecret = (data: { word: string }) => {
@@ -93,12 +98,32 @@ export function GameArena({
 
     const onGuessed = (data: { word: string; points: number }) => {
       setGuessedBanner(data);
+      setCloseBanner(null);
       soundEngine.playHit(prefs);
     };
 
-    const onClose = (data: { text: string }) => {
-      setCloseHint(data.text);
-      window.setTimeout(() => setCloseHint(null), 4000);
+    const onClose = (data: {
+      id?: string;
+      guess?: string;
+      senderHandle?: string;
+      text: string;
+      timestamp?: number;
+    }) => {
+      const id = data.id || `close_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const guess = data.guess || data.text;
+      const timestamp = data.timestamp || Date.now();
+      const senderHandle = data.senderHandle || me.fullHandle;
+
+      setPrivateCloseMessages((prev) => [...prev.slice(-40), { id, guess, senderHandle, timestamp }]);
+      setCloseBanner({ id, guess });
+      soundEngine.playClose(prefs);
+
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+      closeTimerRef.current = window.setTimeout(() => {
+        setCloseBanner((curr) => (curr?.id === id ? null : curr));
+      }, 4500);
     };
 
     socket.on('round:word_choices', onChoices);
@@ -112,17 +137,29 @@ export function GameArena({
       socket.off('round:guessed_confirmation', onGuessed);
       socket.off('chat:private_close_guess', onClose);
     };
-  }, [socket, prefs]);
+  }, [socket, prefs, me.fullHandle]);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
 
   // Clear round-local banners on round/status transition
   useEffect(() => {
     if (room.status === 'choosing_word') {
       setMySecretWord(null);
       setGuessedBanner(null);
+      setCloseBanner(null);
+      setPrivateCloseMessages([]);
     } else if (room.status === 'lobby' || room.status === 'match_end') {
       setWordChoices([]);
       setMySecretWord(null);
       setGuessedBanner(null);
+      setCloseBanner(null);
+      setPrivateCloseMessages([]);
     }
   }, [room.status, room.round?.roundNumber]);
 
@@ -149,9 +186,27 @@ export function GameArena({
     return () => window.clearInterval(id);
   }, [room.round?.endsAt, room.round?.serverNow, room.status, prefs]);
 
+  const mergedMessages = useMemo(() => {
+    const pub = room.messages
+      .filter((m) => (m.type === 'system' ? prefs.showSystemMessages : true))
+      .filter((m) =>
+        m.senderHandle
+          ? !me.mutedHandles.includes(m.senderHandle) && !me.blockedHandles.includes(m.senderHandle)
+          : true
+      );
+    const priv = privateCloseMessages.map((pm) => ({
+      id: pm.id,
+      type: 'close_guess' as const,
+      senderHandle: pm.senderHandle,
+      text: pm.guess,
+      timestamp: pm.timestamp,
+    }));
+    return [...pub, ...priv].sort((a, b) => a.timestamp - b.timestamp);
+  }, [room.messages, privateCloseMessages, prefs.showSystemMessages, me.mutedHandles, me.blockedHandles]);
+
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [room.messages.length]);
+  }, [mergedMessages.length]);
 
   const sortedPlayers = useMemo(() => {
     return [...room.participants].sort((a, b) => {
@@ -388,7 +443,13 @@ export function GameArena({
             )}
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+            {closeBanner && (
+              <div className={styles.closeAlertBanner} role="status" aria-live="assertive">
+                <span className={styles.closeBadge}>QUASE</span>
+                <span>“{closeBanner.guess}” está quase lá!</span>
+              </div>
+            )}
             {isCurrentDrawer &&
               room.config.allowDrawerHints &&
               room.config.allowHints &&
@@ -904,46 +965,50 @@ export function GameArena({
             </strong>
 
             <div className={styles.chatList} role="log" aria-live="polite">
-              {room.messages
-                .filter((m) => (m.type === 'system' ? prefs.showSystemMessages : true))
-                .filter((m) =>
-                  m.senderHandle ? !me.mutedHandles.includes(m.senderHandle) && !me.blockedHandles.includes(m.senderHandle) : true
-                )
-                .map((m) => (
-                  <div
-                    key={m.id}
-                    className={`${styles.msgItem} ${
-                      m.type === 'guess_correct'
-                        ? styles.msgCorrect
-                        : m.type === 'system'
-                        ? styles.msgSystem
-                        : styles.msgChat
-                    }`}
-                    style={{
-                      padding: prefs.chatDensity === 'compact' ? '0.2rem 0.45rem' : undefined,
-                    }}
-                  >
-                    {m.senderHandle && m.type !== 'guess_correct' && (
-                      <strong>{m.senderHandle}: </strong>
-                    )}
-                    <span>{m.text}</span>
-                  </div>
-                ))}
+              {mergedMessages.map((m) => (
+                <div
+                  key={m.id}
+                  className={`${styles.msgItem} ${
+                    m.type === 'guess_correct'
+                      ? styles.msgCorrect
+                      : m.type === 'close_guess'
+                      ? styles.msgClose
+                      : m.type === 'system'
+                      ? styles.msgSystem
+                      : styles.msgChat
+                  }`}
+                  style={{
+                    padding: prefs.chatDensity === 'compact' ? '0.2rem 0.45rem' : undefined,
+                  }}
+                >
+                  {m.type === 'close_guess' ? (
+                    <>
+                      <span className={styles.closeBadge}>QUASE</span>
+                      <strong>{m.senderHandle}:</strong>
+                      <span>{m.text}</span>
+                      <span style={{ fontSize: '0.72rem', opacity: 0.85 }}>
+                        (oculto • só você vê)
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      {m.senderHandle && m.type !== 'guess_correct' && (
+                        <strong>{m.senderHandle}: </strong>
+                      )}
+                      <span>{m.text}</span>
+                    </>
+                  )}
+                </div>
+              ))}
               <div ref={chatEndRef} />
             </div>
 
-            {closeHint && (
-              <div
-                style={{
-                  fontSize: '0.78rem',
-                  fontWeight: 700,
-                  padding: '0.35rem 0.55rem',
-                  borderRadius: 'var(--radius-sm)',
-                  background: '#fef3c7',
-                  color: '#92400e',
-                }}
-              >
-                {closeHint}
+            {closeBanner && (
+              <div className={styles.closeAlertBanner} role="alert">
+                <div>
+                  <span className={styles.closeBadge}>QUASE</span>{' '}
+                  <span>“{closeBanner.guess}” — oculto para os outros jogadores!</span>
+                </div>
               </div>
             )}
 
