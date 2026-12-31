@@ -149,13 +149,13 @@ export const GAME_MODES_INFO: Record<
   survival: {
     name: 'Sobrevivência',
     shortDesc: 'A dificuldade sobe a cada rodada: Fácil → Médio → Difícil → Extremo.',
-    rules: 'Palavras cada vez mais desafiadoras e pontuação crescente a cada estágio sobrevivido.',
+    rules: 'A 1ª rodada é aquecimento. A partir da 2ª, quem não acertar é eliminado e só assiste. Se ninguém acertar, ninguém cai. Quando restam dois, cada um desenha uma vez no duelo final e vence quem tiver mais pontos. Precisa de 3 ou mais jogadores para haver eliminação.',
     badge: 'Progressivo',
   },
   telephone: {
     name: 'Telefone sem Fio',
-    shortDesc: 'Alternância entre frases e desenhos gerando transformações hilárias.',
-    rules: 'Rodadas ímpares desenham a expressão anterior; rodadas pares interpretam o desenho sem saber a palavra original.',
+    shortDesc: 'Todos jogam ao mesmo tempo: desenhe, passe adiante e veja a frase se transformar.',
+    rules: 'Cada jogador desenha uma palavra secreta e passa adiante. O próximo descreve só o que viu, o seguinte desenha essa descrição, e assim por diante. No fim, as correntes são reveladas e votadas. Melhor com 4 ou mais.',
     badge: 'Criativo',
   },
   interpretation: {

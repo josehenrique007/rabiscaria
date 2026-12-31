@@ -4,6 +4,7 @@ import type {
   PublicRoomSummary,
   RoomConfig,
   RoomStateDTO,
+  VoteCategory,
 } from '../shared/types.js';
 import {
   apiClient,
@@ -170,6 +171,18 @@ export function App() {
             nextState.participants.length > prev.participants.length
           );
         }
+        // Quadros individuais não viajam no estado público: mantém os traços locais da mesma etapa
+        const mode = nextState.round?.mode;
+        if (
+          prev &&
+          (mode === 'all_draw' || mode === 'telephone') &&
+          prev.code === nextState.code &&
+          prev.status === 'drawing' &&
+          nextState.status === 'drawing' &&
+          prev.round?.startedAt === nextState.round?.startedAt
+        ) {
+          return { ...nextState, strokes: prev.strokes };
+        }
         return nextState;
       });
       if (nextState.status === 'match_end') {
@@ -185,6 +198,39 @@ export function App() {
 
     const onCanvasSyncAll = (data: { strokes: RoomStateDTO['strokes'] }) => {
       setRoom((prev) => (prev ? { ...prev, strokes: data.strokes } : prev));
+    };
+
+    const onVoteUpdate = (data: {
+      submissionId: string;
+      votes: Record<VoteCategory, number>;
+      authorHandle: string;
+      score?: number;
+      roundScore?: number;
+      teamScores: RoomStateDTO['teamScores'];
+    }) => {
+      setRoom((prev) =>
+        prev?.round
+          ? {
+              ...prev,
+              teamScores: data.teamScores,
+              participants: prev.participants.map((p) =>
+                p.handle === data.authorHandle
+                  ? {
+                      ...p,
+                      score: data.score ?? p.score,
+                      roundScore: data.roundScore ?? p.roundScore,
+                    }
+                  : p
+              ),
+              round: {
+                ...prev.round,
+                submissionsForVoting: prev.round.submissionsForVoting.map((sub) =>
+                  sub.id === data.submissionId ? { ...sub, votes: data.votes } : sub
+                ),
+              },
+            }
+          : prev
+      );
     };
 
     const onChatMessage = (msg: RoomStateDTO['messages'][number]) => {
@@ -221,6 +267,7 @@ export function App() {
     socket.on('room:state', onRoomState);
     socket.on('canvas:stroke_committed', onStrokeCommitted);
     socket.on('canvas:sync_all', onCanvasSyncAll);
+    socket.on('round:vote_update', onVoteUpdate);
     socket.on('chat:message', onChatMessage);
     socket.on('room:kicked', onKicked);
     socket.on('room:toast', onServerToast);
@@ -237,6 +284,7 @@ export function App() {
       socket.off('room:state', onRoomState);
       socket.off('canvas:stroke_committed', onStrokeCommitted);
       socket.off('canvas:sync_all', onCanvasSyncAll);
+      socket.off('round:vote_update', onVoteUpdate);
       socket.off('chat:message', onChatMessage);
       socket.off('room:kicked', onKicked);
       socket.off('room:toast', onServerToast);

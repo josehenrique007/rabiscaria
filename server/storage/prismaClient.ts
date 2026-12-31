@@ -1,3 +1,4 @@
+import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 
 let prismaInstance: PrismaClient | null = null;
@@ -10,9 +11,9 @@ export function hasDatabaseUrl(): boolean {
 export function getPrismaClient(): PrismaClient | null {
   if (!hasDatabaseUrl()) return null;
   if (!prismaInstance) {
-    const datasourceUrl = process.env.DATABASE_URL_POOLED || process.env.DATABASE_URL;
+    const connectionString = process.env.DATABASE_URL_POOLED || process.env.DATABASE_URL;
     prismaInstance = new PrismaClient({
-      datasourceUrl,
+      adapter: new PrismaPg({ connectionString, max: Number(process.env.DATABASE_POOL_MAX || 10) }),
       log: process.env.NODE_ENV === 'development' ? ['error', 'warn'] : ['error'],
     });
   }

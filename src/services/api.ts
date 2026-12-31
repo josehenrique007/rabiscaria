@@ -28,6 +28,11 @@ export function setStoredGuestToken(token: string | null): void {
   }
 }
 
+/** Vazio usa a mesma origem; com o servidor em outro endereço, defina VITE_SERVER_URL no build. */
+const API_BASE = ((import.meta.env.VITE_SERVER_URL as string | undefined) ?? '')
+  .trim()
+  .replace(/\/+$/, '');
+
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getStoredGuestToken();
   const headers: Record<string, string> = {
@@ -37,7 +42,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
-  const res = await fetch(path, {
+  const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers,
   });

@@ -38,14 +38,25 @@ import {
   SEEDED_FANTASIA_WORDS,
 } from '../../shared/words/seededPacks.js';
 
+// Só para desenvolvimento: este valor é público. server/standalone.ts recusa subir em produção sem SESSION_SECRET.
 const SESSION_SECRET =
   process.env.SESSION_SECRET || 'rabiscaria-atelier-hmac-default-secret-2026';
+
+if (process.env.VERCEL && !process.env.SESSION_SECRET) {
+  console.error(
+    '[Rabiscaria Segurança] SESSION_SECRET não definido: tokens de convidado podem ser forjados.'
+  );
+}
 
 const FALLBACK_FILE = process.env.VERCEL
   ? '/tmp/rabiscaria-store.json'
   : path.resolve(process.cwd(), '.rabiscaria-data.json');
 
-const BLOB_SNAPSHOT_KEY = 'snapshots/rabiscaria-state-v1.json';
+// Prévias de branch não podem sobrescrever os dados da produção
+const BLOB_SNAPSHOT_KEY =
+  process.env.VERCEL_ENV === 'preview'
+    ? 'snapshots/preview/rabiscaria-state-v1.json'
+    : 'snapshots/rabiscaria-state-v1.json';
 
 interface StoredPlayer {
   id: string;

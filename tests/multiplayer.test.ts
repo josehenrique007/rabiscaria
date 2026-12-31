@@ -10,6 +10,9 @@ import {
 } from '../shared/words/seededPacks.js';
 import type { ChatMessage, RoomStateDTO, WordEntry } from '../shared/types.js';
 
+// Nomes únicos por execução: os perfis ficam gravados no banco
+const RUN = Math.random().toString(36).replace(/[^a-z]/g, '').slice(0, 4);
+
 describe('Rabiscaria — Multiplayer, PostgreSQL & Game Mechanics Integration', () => {
   let baseUrl = '';
   let closeServer: () => Promise<void>;
@@ -113,19 +116,19 @@ describe('Rabiscaria — Multiplayer, PostgreSQL & Game Mechanics Integration', 
     const r1 = await fetch(`${baseUrl}/api/auth/guest`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ displayName: 'José', tag: '001', avatarId: 'pen-nib' }),
+      body: JSON.stringify({ displayName: `José${RUN}`, tag: '001', avatarId: 'pen-nib' }),
     });
     const d1 = await r1.json();
     expect(r1.status).toBe(200);
     expect(d1.ok).toBe(true);
-    expect(d1.profile.fullHandle).toBe('José#001');
+    expect(d1.profile.fullHandle).toBe(`José${RUN}#001`);
     expect(d1.token).toMatch(/^rbs_/);
 
     // Duplicate handle without token must be rejected with 409 and suggested tag
     const rDup = await fetch(`${baseUrl}/api/auth/guest`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ displayName: 'jose', tag: '001' }),
+      body: JSON.stringify({ displayName: `jose${RUN}`, tag: '001' }),
     });
     const dDup = await rDup.json();
     expect(rDup.status).toBe(409);
@@ -138,13 +141,13 @@ describe('Rabiscaria — Multiplayer, PostgreSQL & Game Mechanics Integration', 
     const p1Res = await fetch(`${baseUrl}/api/auth/guest`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ displayName: 'Ana', tag: '101', avatarId: 'brush-fox' }),
+      body: JSON.stringify({ displayName: `Ana${RUN}`, tag: '101', avatarId: 'brush-fox' }),
     }).then((r) => r.json());
 
     const p2Res = await fetch(`${baseUrl}/api/auth/guest`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ displayName: 'Bruno', tag: '202', avatarId: 'ink-cat' }),
+      body: JSON.stringify({ displayName: `Bruno${RUN}`, tag: '202', avatarId: 'ink-cat' }),
     }).then((r) => r.json());
 
     const s1 = await connectSocket();
@@ -254,7 +257,7 @@ describe('Rabiscaria — Multiplayer, PostgreSQL & Game Mechanics Integration', 
     s1.emit('canvas:stroke_commit', {
       stroke: {
         id: 'stroke-test-1',
-        authorHandle: 'Ana#101',
+        authorHandle: `Ana${RUN}#101`,
         tool: 'pencil',
         color: '#E04F33',
         size: 8,
@@ -313,7 +316,7 @@ describe('Rabiscaria — Multiplayer, PostgreSQL & Game Mechanics Integration', 
     expect(anaChatMessages.some((m) => m.text.includes(nearMissText))).toBe(false);
     expect(latestBrunoState!.messages.some((m) => m.text.includes(nearMissText))).toBe(false);
     expect(
-      latestBrunoState!.participants.find((p) => p.handle === 'Bruno#202')?.score
+      latestBrunoState!.participants.find((p) => p.handle === `Bruno${RUN}#202`)?.score
     ).toBe(0);
 
     // 7. Guesser submits the exact word (case-insensitive & accent-insensitive)
@@ -324,8 +327,8 @@ describe('Rabiscaria — Multiplayer, PostgreSQL & Game Mechanics Integration', 
     expect(guessRes.correct).toBe(true);
 
     await new Promise((r) => setTimeout(r, 150));
-    const brunoPart = latestBrunoState!.participants.find((p) => p.handle === 'Bruno#202');
-    const anaPart = latestBrunoState!.participants.find((p) => p.handle === 'Ana#101');
+    const brunoPart = latestBrunoState!.participants.find((p) => p.handle === `Bruno${RUN}#202`);
+    const anaPart = latestBrunoState!.participants.find((p) => p.handle === `Ana${RUN}#101`);
     expect(brunoPart!.score).toBeGreaterThan(100);
     expect(anaPart!.score).toBeGreaterThan(0);
 
@@ -334,7 +337,7 @@ describe('Rabiscaria — Multiplayer, PostgreSQL & Game Mechanics Integration', 
     expect(latestBrunoState!.status).toBe('match_end');
 
     // Verify persistent profile XP, stats, achievements, AND verify drawings are NOT saved (no gallery, strokes wiped)!
-    const brunoProfile = await fetch(`${baseUrl}/api/profile/${encodeURIComponent('Bruno#202')}`).then(
+    const brunoProfile = await fetch(`${baseUrl}/api/profile/${encodeURIComponent(`Bruno${RUN}#202`)}`).then(
       (r) => r.json()
     );
     expect(brunoProfile.ok).toBe(true);
@@ -352,13 +355,13 @@ describe('Rabiscaria — Multiplayer, PostgreSQL & Game Mechanics Integration', 
     const h1 = await fetch(`${baseUrl}/api/auth/guest`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ displayName: 'Host', tag: '301' }),
+      body: JSON.stringify({ displayName: `Host${RUN}`, tag: '301' }),
     }).then((r) => r.json());
 
     const h2 = await fetch(`${baseUrl}/api/auth/guest`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ displayName: 'Vice', tag: '302' }),
+      body: JSON.stringify({ displayName: `Vice${RUN}`, tag: '302' }),
     }).then((r) => r.json());
 
     const c1 = await connectSocket();
@@ -382,8 +385,8 @@ describe('Rabiscaria — Multiplayer, PostgreSQL & Game Mechanics Integration', 
     // Host leaves -> Vice#302 becomes admin automatically
     await emitWithAck(c1, 'room:leave', {});
     await new Promise((r) => setTimeout(r, 100));
-    expect(latestState!.hostHandle).toBe('Vice#302');
-    expect(latestState!.participants.find((p) => p.handle === 'Vice#302')?.role).toBe('admin');
+    expect(latestState!.hostHandle).toBe(`Vice${RUN}#302`);
+    expect(latestState!.participants.find((p) => p.handle === `Vice${RUN}#302`)?.role).toBe('admin');
 
     // Simulate temporary disconnect & reconnect of Vice#302
     c2.disconnect();

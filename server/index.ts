@@ -25,15 +25,25 @@ function normalizeIncomingUrl(url?: string): string {
   return url;
 }
 
+/** CORS_ORIGIN aceita uma lista separada por vírgulas; vazio libera qualquer origem (desenvolvimento). */
+function allowedOrigins(): true | string[] {
+  const list = (process.env.CORS_ORIGIN || '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/$/, ''))
+    .filter(Boolean);
+  return list.length > 0 ? list : true;
+}
+
 export function createRabiscariaServer(options?: { serveStaticDist?: boolean }): {
   app: express.Express;
   httpServer: http.Server;
   io: SocketIOServer;
 } {
   const app = express();
+  const origin = allowedOrigins();
   app.use(
     cors({
-      origin: true,
+      origin,
       credentials: true,
     })
   );
@@ -90,7 +100,7 @@ export function createRabiscariaServer(options?: { serveStaticDist?: boolean }):
   const io = new SocketIOServer(httpServer, {
     path: '/socket.io',
     cors: {
-      origin: true,
+      origin,
       credentials: true,
     },
     transports: ['websocket', 'polling'],

@@ -18,9 +18,11 @@
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate deploy",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "start:prod": "prisma migrate deploy && exec tsx server/standalone.ts"
   },
   "dependencies": {
+    "@prisma/adapter-pg": "6.19.3",
     "@prisma/client": "^6.5.0",
     "@vercel/blob": "^1.0.0",
     "@vercel/functions": "^3.10.0",

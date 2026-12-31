@@ -6,6 +6,7 @@ import type {
   PlayerProfileDTO,
   RoomConfig,
   RoomStateDTO,
+  TelephoneTaskDTO,
   VoteCategory,
 } from '../../shared/types.js';
 import { GAME_MODES_INFO } from '../../shared/constants.js';
@@ -15,6 +16,7 @@ import { DrawingCanvas } from './DrawingCanvas.js';
 import { ReplayPlayer } from './ReplayPlayer.js';
 import { CreateRoomModal } from './CreateRoomModal.js';
 import { PlayerAvatar } from './Icons.js';
+import { TelephoneChains, TelephoneStage } from './TelephoneStage.js';
 import styles from './GameArena.module.css';
 
 interface Props {
@@ -57,6 +59,7 @@ export function GameArena({
   const [privateCloseMessages, setPrivateCloseMessages] = useState<
     Array<{ id: string; guess: string; senderHandle: string; timestamp: number }>
   >([]);
+  const [telephoneTask, setTelephoneTask] = useState<TelephoneTaskDTO | null>(null);
   const [chatInput, setChatInput] = useState<string>('');
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
   const [showEditRoomModal, setShowEditRoomModal] = useState<boolean>(false);
@@ -74,9 +77,14 @@ export function GameArena({
   const isMod = isAdmin || myParticipant?.role === 'moderator';
   const isSpectator = myParticipant?.role === 'spectator';
 
+  const isTelephone = room.round?.mode === 'telephone';
+  const isEliminated =
+    room.round?.mode === 'survival' && Boolean(myParticipant?.eliminatedInSurvival);
+
   const isCurrentDrawer =
     room.status === 'drawing' &&
     !isSpectator &&
+    !isTelephone &&
     (room.round?.mode === 'all_draw' || room.round?.drawerHandle === me.fullHandle);
 
   // Sync private word choices, secret word, hit confirmation, close guess
@@ -131,13 +139,31 @@ export function GameArena({
     socket.on('round:guessed_confirmation', onGuessed);
     socket.on('chat:private_close_guess', onClose);
 
+    const onTelephoneTask = (data: TelephoneTaskDTO) => {
+      setTelephoneTask((prev) => {
+        if (prev?.stepIndex !== data.stepIndex) soundEngine.playRoundTransition(prefs);
+        return data;
+      });
+    };
+    socket.on('telephone:task', onTelephoneTask);
+
     return () => {
+      socket.off('telephone:task', onTelephoneTask);
       socket.off('round:word_choices', onChoices);
       socket.off('round:secret_word', onSecret);
       socket.off('round:guessed_confirmation', onGuessed);
       socket.off('chat:private_close_guess', onClose);
     };
   }, [socket, prefs, me.fullHandle]);
+
+  // Ao abrir a tela (ou voltar depois de recarregar), recupera palavra, opções ou tarefa
+  useEffect(() => {
+    socket.emit('round:request_private');
+  }, [socket, room.code]);
+
+  useEffect(() => {
+    if (room.status !== 'drawing') setTelephoneTask(null);
+  }, [room.status, room.round?.roundNumber]);
 
   useEffect(() => {
     return () => {
@@ -212,9 +238,14 @@ export function GameArena({
     return [...room.participants].sort((a, b) => {
       if (a.role === 'spectator' && b.role !== 'spectator') return 1;
       if (b.role === 'spectator' && a.role !== 'spectator') return -1;
+      if (room.config.mode === 'survival' && !room.config.enableModeRotation) {
+        const rank = (p: typeof a) =>
+          p.eliminatedInSurvival ? p.eliminatedAtRound ?? 0 : Number.MAX_SAFE_INTEGER;
+        if (rank(a) !== rank(b)) return rank(b) - rank(a);
+      }
       return b.score - a.score;
     });
-  }, [room.participants]);
+  }, [room.participants, room.config.mode, room.config.enableModeRotation]);
 
   const copyInviteLink = () => {
     const url = `${window.location.origin}?room=${room.code}`;
@@ -403,13 +434,24 @@ export function GameArena({
         <div className={`rbs-card ${styles.wordHeader}`}>
           <div>
             <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
-              Categoria: {room.round.category} •{' '}
-              {room.round.drawerHandle
-                ? `Desenhista: ${room.round.drawerHandle}`
-                : 'Todos Desenham Simultaneamente'}
+              {isTelephone
+                ? 'Todos jogam ao mesmo tempo, cada um em uma corrente'
+                : `Categoria: ${room.round.category} • ${
+                    room.round.drawerHandle
+                      ? `Desenhista: ${room.round.drawerHandle}`
+                      : 'Todos Desenham Simultaneamente'
+                  }`}
             </div>
 
-            {room.round.revealedWordAtEnd ? (
+            {isTelephone ? (
+              <div className={styles.maskedWord} style={{ letterSpacing: 'normal' }}>
+                {room.status === 'drawing'
+                  ? `Etapa ${(room.round.telephoneStepIndex ?? 0) + 1} de ${
+                      room.round.telephoneTotalSteps ?? 1
+                    }: ${room.round.telephoneStepKind === 'guess' ? 'descrever' : 'desenhar'}`
+                  : 'Correntes reveladas'}
+              </div>
+            ) : room.round.revealedWordAtEnd ? (
               <div className={styles.maskedWord}>
                 Palavra: {room.round.revealedWordAtEnd.toUpperCase()}
               </div>
@@ -462,6 +504,12 @@ export function GameArena({
               ⏱ {secondsLeft}s
             </div>
           </div>
+        </div>
+      )}
+
+      {isEliminated && room.status !== 'match_end' && (
+        <div className="rbs-card" role="status" style={{ padding: '0.7rem 1rem', fontWeight: 700 }}>
+          Você foi eliminado. Continue assistindo e conversando até o fim da partida.
         </div>
       )}
 
@@ -656,7 +704,19 @@ export function GameArena({
           )}
 
           {/* 3. ACTIVE DRAWING CANVAS */}
-          {room.status === 'drawing' && room.round && (
+          {room.status === 'drawing' && room.round && isTelephone && (
+            <TelephoneStage
+              socket={socket}
+              room={room}
+              task={isSpectator ? null : telephoneTask}
+              secondsLeft={secondsLeft}
+              prefs={prefs}
+              onToast={onToast}
+              onUpdatePrefs={onUpdatePrefs}
+            />
+          )}
+
+          {room.status === 'drawing' && room.round && !isTelephone && (
             <DrawingCanvas
               socket={socket}
               canDraw={isCurrentDrawer}
@@ -685,12 +745,23 @@ export function GameArena({
                 <h3>
                   {room.status === 'voting'
                     ? 'Vote nas Melhores Obras & Interpretações!'
+                    : isTelephone
+                    ? 'Fim da rodada de Telefone sem Fio'
                     : `Replay Rápido da Rodada • Palavra: "${room.round.revealedWordAtEnd}"`}
                 </h3>
                 <span className="rbs-badge rbs-mono">Próxima etapa em {secondsLeft}s</span>
               </div>
 
-              {room.round.submissionsForVoting.length > 0 ? (
+              {isTelephone ? (
+                <TelephoneChains
+                  round={room.round}
+                  myHandle={me.fullHandle}
+                  voteLabels={VOTE_LABELS}
+                  onVote={(submissionId, category) =>
+                    socket.emit('round:vote_submission', { submissionId, category })
+                  }
+                />
+              ) : room.round.submissionsForVoting.length > 0 ? (
                 <div className={styles.votingGrid}>
                   {room.round.submissionsForVoting.map((sub) => (
                     <div
@@ -872,12 +943,15 @@ export function GameArena({
                         onClick={() => onViewProfile(p.handle)}
                       >
                         {isDrawer ? '✎ ' : ''}
+                        {room.config.mode === 'survival' && p.eliminatedInSurvival ? '✕ ' : ''}
                         {p.handle}
                         {!p.isConnected ? ' (reconectando...)' : ''}
                       </div>
                       <div style={{ fontSize: '0.72rem', opacity: 0.85 }}>
                         {p.role === 'spectator'
                           ? 'Espectador'
+                          : room.config.mode === 'survival' && p.eliminatedInSurvival
+                          ? `${p.score} pts • Eliminado`
                           : `${p.score} pts ${p.currentStreak >= 2 ? `• 🔥x${p.currentStreak}` : ''}`}
                       </div>
                     </div>
@@ -932,8 +1006,12 @@ export function GameArena({
           {/* REAL-TIME GUESS & CHAT PANEL */}
           <div className={`rbs-card ${styles.chatPanel}`}>
             <strong style={{ fontSize: '0.9rem' }}>
-              {room.status === 'drawing' && !isCurrentDrawer && !isSpectator
-                ? room.round?.mode === 'interpretation' || room.round?.mode === 'telephone'
+              {room.status === 'drawing' &&
+              !isCurrentDrawer &&
+              !isSpectator &&
+              !isTelephone &&
+              !isEliminated
+                ? room.round?.mode === 'interpretation'
                   ? 'Envie sua Interpretação'
                   : 'Chat & Palpites em Tempo Real'
                 : 'Chat da Sala'}
@@ -996,6 +1074,12 @@ export function GameArena({
                 placeholder={
                   isSpectator
                     ? 'Mensagem de espectador...'
+                    : isEliminated
+                    ? 'Converse sem entregar a palavra...'
+                    : isTelephone
+                    ? room.status === 'drawing'
+                      ? 'Converse sem entregar sua corrente...'
+                      : 'Mensagem no chat...'
                     : isCurrentDrawer
                     ? 'Mensagem no chat (sem revelar a palavra)...'
                     : myParticipant?.hasGuessedCurrentRound

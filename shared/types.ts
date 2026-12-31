@@ -238,6 +238,8 @@ export interface RoomParticipant {
   attemptsThisRound: number;
   isMutedInRoom: boolean;
   eliminatedInSurvival?: boolean;
+  /** Rodada em que caiu na Sobrevivência (0 = entrou com a disputa em andamento). */
+  eliminatedAtRound?: number;
 }
 
 export interface ChatMessage {
@@ -261,11 +263,31 @@ export interface RoundDrawingSubmission {
   votes: Record<VoteCategory, number>;
 }
 
-export interface TelephoneChainStep {
-  authorHandle: string;
-  kind: 'prompt' | 'drawing' | 'guess';
-  text?: string;
+export type TelephoneStepKind = 'drawing' | 'guess';
+
+/** Tarefa privada enviada só ao jogador da vez em cada corrente. */
+export interface TelephoneTaskDTO {
+  stepIndex: number;
+  totalSteps: number;
+  kind: TelephoneStepKind;
+  /** Texto a desenhar (só em etapas de desenho). */
+  promptText?: string;
+  /** Desenho a descrever (só em etapas de texto). */
   strokes?: StrokeEvent[];
+  submitted: boolean;
+}
+
+/** Corrente revelada ao fim da rodada; as etapas apontam para submissionsForVoting. */
+export interface TelephoneChainDTO {
+  id: string;
+  ownerHandle: string;
+  originalWord: string;
+  steps: Array<{
+    submissionId: string | null;
+    authorHandle: string;
+    kind: TelephoneStepKind;
+    skipped: boolean;
+  }>;
 }
 
 export interface PublicRoomSummary {
@@ -306,7 +328,9 @@ export interface ActiveRoundPublicState {
   serverNow: number;
   submissionsForVoting: RoundDrawingSubmission[];
   telephoneStepIndex?: number;
-  telephonePromptForMe?: string;
+  telephoneTotalSteps?: number;
+  telephoneStepKind?: TelephoneStepKind;
+  telephoneChains?: TelephoneChainDTO[];
   nextThemeOptions?: string[];
   nextModeOptions?: GameMode[];
   themeVotes?: Record<string, number>;

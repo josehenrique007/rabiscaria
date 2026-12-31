@@ -57,7 +57,7 @@ rabiscaria/
 │   ├── components/               # Componentes React + CSS Modules + Canvas + Replay
 │   ├── services/                 # Cliente REST, Socket.IO, Web Audio, Preferências
 │   └── styles/                   # Design Tokens e 6 Temas Visuais
-└── tests/multiplayer.test.ts     # Testes automatizados de integração multiplayer e banco
+└── tests/                        # Testes de integração: multiplayer, banco e modos de jogo
 ```
 
 ---
@@ -80,7 +80,7 @@ npm install
 ```bash
 docker compose up -d
 npx prisma generate
-npx prisma db push
+npx prisma migrate deploy
 ```
 
 *(Caso execute sem PostgreSQL local ativo, o repositório utiliza automaticamente persistência local durável em arquivo JSON para desenvolvimento imediato.)*
@@ -104,8 +104,36 @@ npm run build
 
 ---
 
-## Publicação na Internet (Vercel + PostgreSQL)
+## Publicação na Internet
 
-1. Conecte o repositório GitHub a um projeto na **Vercel** (o arquivo `vercel.json` já habilita **Fluid Compute**, WebSockets na função `api/server.ts` na região `iad1` e roteamento SPA do Vite).
-2. Para persistência PostgreSQL gerenciada em produção, adicione **Prisma Postgres** ou **Neon Postgres** pelo **Vercel Marketplace** (`Storage` → `Connect Store`), que injeta automaticamente `DATABASE_URL` / `DATABASE_URL_POOLED`, e execute `npx prisma db push`.
-3. Opcionalmente, conecte **Vercel Blob** (`BLOB_READ_WRITE_TOKEN`) ou **Upstash Redis** (`REDIS_URL`).
+A página fica no Vercel e o servidor do jogo em **um único processo contínuo**, com PostgreSQL.
+
+As salas vivem na memória do servidor. Em funções serverless, dois jogadores podem cair em instâncias diferentes e não se encontrar, e a conexão cai no limite de tempo da função. Pelo mesmo motivo, **não use mais de uma instância**. Um novo deploy ou reinício encerra as partidas em andamento; perfis, ranking e pacotes ficam no banco.
+
+### 1. Servidor e banco
+
+**Render:** em *New > Blueprint*, escolha este repositório. O `render.yaml` cria o servidor, o banco e o `SESSION_SECRET`.
+
+**Railway:** crie um projeto a partir deste repositório (o `Dockerfile` é detectado), adicione um PostgreSQL e defina no serviço do jogo:
+
+| Variável | Valor |
+| --- | --- |
+| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
+| `SESSION_SECRET` | resultado de `openssl rand -hex 32` |
+| `CORS_ORIGIN` | `https://rabiscaria.vercel.app` |
+
+Gere um domínio público e use `/api/health` como verificação de saúde.
+
+O contêiner aplica as migrações (`prisma migrate deploy`) antes de subir. Em produção, ele se recusa a iniciar sem `SESSION_SECRET` ou sem banco. Confirme em `https://SEU-SERVIDOR/api/health` que a resposta traz `"storage":"postgresql"`.
+
+Se o seu banco já foi criado com `prisma db push`, rode uma vez `npx prisma migrate resolve --applied 20261230000000_init`.
+
+### 2. Página no Vercel
+
+Em *Settings > Environment Variables*, crie `VITE_SERVER_URL` com o endereço do servidor (por exemplo, `https://rabiscaria-servidor.onrender.com`) e faça um novo deploy. A variável é lida no build.
+
+Os perfis salvos no Vercel Blob não são copiados para o PostgreSQL: os jogadores se identificam de novo.
+
+### Só no Vercel (testes)
+
+Sem `VITE_SERVER_URL`, a página usa a função `api/server.ts`. Serve para testar com pouca gente, com as limitações acima. Defina `SESSION_SECRET` também nesse caso: sem ele, vale uma chave pública que está no código.

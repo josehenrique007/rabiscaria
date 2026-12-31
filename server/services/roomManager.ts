@@ -17,12 +17,14 @@ import type {
   RoundDrawingSubmission,
   StrokeEvent,
   TeamId,
+  TelephoneTaskDTO,
   VoteCategory,
   WordEntry,
 } from '../../shared/types.js';
 import {
   DEFAULT_PALETTE,
   DEFAULT_ROOM_CONFIG,
+  GAME_MODES_INFO,
 } from '../../shared/constants.js';
 import {
   OFFICIAL_CATEGORIES,
@@ -35,6 +37,17 @@ import {
   validateGuess,
 } from './wordValidator.js';
 import { repository } from '../storage/repository.js';
+import {
+  chainForPlayer,
+  commitTelephoneStep,
+  createTelephoneGame,
+  latestDrawing,
+  latestText,
+  telephoneStepKind,
+  textsKnownByPlayer,
+  type TelephoneGame,
+  type TelephoneStep,
+} from './telephoneGame.js';
 
 interface InternalRound {
   roundNumber: number;
@@ -52,8 +65,10 @@ interface InternalRound {
   endsAt: number;
   hadPerfectDrawing: boolean;
   redoStack: StrokeEvent[];
-  perPlayerStrokes: Map<string, StrokeEvent[]>; // Used in all_draw
-  interpretations: Map<string, string>; // Used in interpretation / telephone
+  perPlayerStrokes: Map<string, StrokeEvent[]>; // Used in all_draw / telephone
+  perPlayerRedo: Map<string, StrokeEvent[]>;
+  telephone: TelephoneGame | null;
+  interpretations: Map<string, string>; // Used in interpretation
   submissions: RoundDrawingSubmission[];
   submissionVoters: Map<string, Set<string>>; // submissionId -> set of voter handles
   nextThemeOptions: string[];
@@ -77,6 +92,7 @@ interface InternalRoom {
   extraPackWords: WordEntry[];
   drawerQueueIndex: number;
   currentRoundNumber: number;
+  survivalDuelRounds: number;
   voteKick: {
     targetHandle: string;
     votesYes: Set<string>;
@@ -163,6 +179,21 @@ function isDarkBlackish(hex: string): boolean {
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
   return r < 48 && g < 48 && b < 48;
+}
+
+/** Modos em que cada jogador tem seu próprio quadro, invisível para os outros até o fim. */
+function hasPrivateCanvases(mode: GameMode): boolean {
+  return mode === 'all_draw' || mode === 'telephone';
+}
+
+/** Eliminado só fica de fora das rodadas de Sobrevivência (importa quando há rotação de modos). */
+function isOutOfRound(room: InternalRoom, p: RoomParticipant): boolean {
+  return room.round?.mode === 'survival' && Boolean(p.eliminatedInSurvival);
+}
+
+/** Sobreviventes primeiro; depois, quem caiu mais tarde. */
+function survivalRank(p: RoomParticipant): number {
+  return p.eliminatedInSurvival ? p.eliminatedAtRound ?? 0 : Number.MAX_SAFE_INTEGER;
 }
 
 export class RoomManager {
@@ -304,6 +335,7 @@ export class RoomManager {
           extraPackWords,
           drawerQueueIndex: 0,
           currentRoundNumber: 0,
+          survivalDuelRounds: 0,
           voteKick: null,
           adminLogs: [`Sala ${code} criada por ${profile.fullHandle}.`],
           lastActivityByHandle: new Map([[profile.fullHandle, Date.now()]]),
@@ -368,6 +400,7 @@ export class RoomManager {
               extraPackWords: [],
               drawerQueueIndex: 0,
               currentRoundNumber: 0,
+              survivalDuelRounds: 0,
               voteKick: null,
               adminLogs: [`Sala rápida ${newCode} aberta por ${profile.fullHandle}.`],
               lastActivityByHandle: new Map([[profile.fullHandle, Date.now()]]),
@@ -451,6 +484,15 @@ export class RoomManager {
 
         const nextTeam = this.pickBalancedTeam(room);
         const participant = this.createParticipantFromProfile(profile, joinRole, nextTeam);
+        // Quem chega (ou sai e volta) com a eliminação valendo só assiste até a próxima partida
+        if (
+          room.round?.mode === 'survival' &&
+          room.currentRoundNumber >= 2 &&
+          room.status !== 'match_end'
+        ) {
+          participant.eliminatedInSurvival = true;
+          participant.eliminatedAtRound = 0;
+        }
         room.participants.set(profile.fullHandle, participant);
         room.lastActivityByHandle.set(profile.fullHandle, Date.now());
 
@@ -632,6 +674,13 @@ export class RoomManager {
       this.beginDrawingPhaseWithWord(room, choice);
     });
 
+    // A tela da partida pede de novo o que é só dela (palavra, opções, tarefa) ao ser aberta
+    socket.on('round:request_private', () => {
+      const { room, participant } = this.getSocketContext(socket);
+      if (!room || !participant) return;
+      this.resendPrivateRoundSecretsIfNeeded(socket, room, participant.handle);
+    });
+
     socket.on('round:request_drawer_hint', () => {
       const { room, participant } = this.getSocketContext(socket);
       if (!room || !participant || room.status !== 'drawing' || !room.round) return;
@@ -644,8 +693,8 @@ export class RoomManager {
     socket.on('canvas:stroke_chunk', (payload: { strokeId: string; point: { x: number; y: number }; tool: string; color: string; size: number; opacity: number }) => {
       const { room, participant } = this.getSocketContext(socket);
       if (!room || !participant || room.status !== 'drawing' || !room.round) return;
-      if (room.round.mode !== 'all_draw' && room.round.drawerHandle !== participant.handle) return;
-      if (room.round.mode === 'all_draw') return; // In all_draw, canvases are private until voting
+      if (hasPrivateCanvases(room.round.mode)) return; // Private until the reveal
+      if (room.round.drawerHandle !== participant.handle) return;
 
       if (!this.isStrokeAllowedByRules(room, payload.tool, payload.color)) return;
       let pt = this.clampPoint(payload.point);
@@ -667,9 +716,10 @@ export class RoomManager {
     socket.on('canvas:stroke_commit', (payload: { stroke: StrokeEvent }) => {
       const { room, participant } = this.getSocketContext(socket);
       if (!room || !participant || room.status !== 'drawing' || !room.round) return;
-      const isAllDraw = room.round.mode === 'all_draw';
-      if (!isAllDraw && room.round.drawerHandle !== participant.handle) return;
+      const privateCanvas = hasPrivateCanvases(room.round.mode);
+      if (!privateCanvas && room.round.drawerHandle !== participant.handle) return;
       if (participant.role === 'spectator') return;
+      if (privateCanvas && !this.canEditPrivateCanvas(room, participant.handle)) return;
 
       const raw = payload?.stroke;
       if (!raw || !Array.isArray(raw.points) || raw.points.length === 0) return;
@@ -703,10 +753,15 @@ export class RoomManager {
 
       room.lastActivityByHandle.set(participant.handle, Date.now());
 
-      if (isAllDraw) {
+      if (privateCanvas) {
         const list = room.round.perPlayerStrokes.get(participant.handle) ?? [];
         list.push(cleanStroke);
         room.round.perPlayerStrokes.set(participant.handle, list);
+        room.round.perPlayerRedo.delete(participant.handle);
+        // Echo to the author only, so earlier strokes stay on their canvas
+        this.notifySocketsOfHandle(participant.handle, 'canvas:stroke_committed', {
+          stroke: cleanStroke,
+        });
         return;
       }
 
@@ -720,11 +775,16 @@ export class RoomManager {
       if (!room || !participant || room.status !== 'drawing' || !room.round) return;
       if (!room.config.allowUndoRedo) return;
 
-      if (room.round.mode === 'all_draw') {
+      if (hasPrivateCanvases(room.round.mode)) {
+        if (!this.canEditPrivateCanvas(room, participant.handle)) return;
         const list = room.round.perPlayerStrokes.get(participant.handle) ?? [];
-        list.pop();
-        room.round.perPlayerStrokes.set(participant.handle, list);
-        socket.emit('canvas:sync_all', { strokes: list });
+        const undone = list.pop();
+        if (undone) {
+          const redo = room.round.perPlayerRedo.get(participant.handle) ?? [];
+          redo.push(undone);
+          room.round.perPlayerRedo.set(participant.handle, redo);
+        }
+        this.notifySocketsOfHandle(participant.handle, 'canvas:sync_all', { strokes: list });
         return;
       }
 
@@ -739,7 +799,18 @@ export class RoomManager {
     socket.on('canvas:redo', () => {
       const { room, participant } = this.getSocketContext(socket);
       if (!room || !participant || room.status !== 'drawing' || !room.round) return;
-      if (!room.config.allowUndoRedo || room.round.drawerHandle !== participant.handle) return;
+      if (!room.config.allowUndoRedo) return;
+      if (hasPrivateCanvases(room.round.mode)) {
+        if (!this.canEditPrivateCanvas(room, participant.handle)) return;
+        const back = room.round.perPlayerRedo.get(participant.handle)?.pop();
+        if (!back) return;
+        const list = room.round.perPlayerStrokes.get(participant.handle) ?? [];
+        list.push(back);
+        room.round.perPlayerStrokes.set(participant.handle, list);
+        this.notifySocketsOfHandle(participant.handle, 'canvas:sync_all', { strokes: list });
+        return;
+      }
+      if (room.round.drawerHandle !== participant.handle) return;
       const restored = room.round.redoStack.pop();
       if (restored) {
         room.strokes.push(restored);
@@ -755,9 +826,11 @@ export class RoomManager {
         return;
       }
 
-      if (room.round.mode === 'all_draw') {
+      if (hasPrivateCanvases(room.round.mode)) {
+        if (!this.canEditPrivateCanvas(room, participant.handle)) return;
         room.round.perPlayerStrokes.set(participant.handle, []);
-        socket.emit('canvas:sync_all', { strokes: [] });
+        room.round.perPlayerRedo.delete(participant.handle);
+        this.notifySocketsOfHandle(participant.handle, 'canvas:sync_all', { strokes: [] });
         return;
       }
 
@@ -779,6 +852,44 @@ export class RoomManager {
         color: payload.color,
         size: payload.size,
       });
+    });
+
+    // Telefone sem Fio: entrega da etapa (desenho pronto ou descrição escrita)
+    socket.on('telephone:submit', (payload: { text?: string }, ack?: (res: unknown) => void) => {
+      const { room, participant } = this.getSocketContext(socket);
+      const game = room?.round?.telephone;
+      if (!room || !participant || !room.round || !game || room.status !== 'drawing') {
+        ack?.({ ok: false, error: 'Esta etapa já terminou.' });
+        return;
+      }
+      if (!game.order.includes(participant.handle) || game.submitted.has(participant.handle)) {
+        ack?.({ ok: false, error: 'Você não tem tarefa pendente nesta etapa.' });
+        return;
+      }
+
+      if (telephoneStepKind(game) === 'guess') {
+        const text = String(payload?.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        if (!text) {
+          ack?.({ ok: false, error: 'Escreva o que você acha que o desenho mostra.' });
+          return;
+        }
+        if (containsInappropriateContent(text)) {
+          ack?.({ ok: false, error: 'Texto bloqueado pelo filtro de conduta da comunidade.' });
+          return;
+        }
+        game.texts.set(participant.handle, text);
+        game.textElapsedMs.set(participant.handle, Date.now() - room.round.startedAt);
+      } else if ((room.round.perPlayerStrokes.get(participant.handle) ?? []).length === 0) {
+        ack?.({ ok: false, error: 'Desenhe alguma coisa antes de passar adiante.' });
+        return;
+      }
+
+      game.submitted.add(participant.handle);
+      participant.hasGuessedCurrentRound = true;
+      room.lastActivityByHandle.set(participant.handle, Date.now());
+      ack?.({ ok: true });
+      this.sendTelephoneTask(room, participant.handle);
+      if (!this.advanceTelephoneIfReady(room)) this.broadcastRoomState(room);
     });
 
     // Chat & Guessing & Interpretation
@@ -820,8 +931,61 @@ export class RoomManager {
       // Check active round guessing rules
       if (room.status === 'drawing' && room.round) {
         const round = room.round;
+
+        // Telefone sem Fio: o chat é só conversa; as respostas vão por telephone:submit
+        if (round.telephone) {
+          const spoken = normalizeAnswer(text);
+          const leaks = textsKnownByPlayer(round.telephone, participant.handle).some((known) => {
+            const k = normalizeAnswer(known);
+            return k.length > 0 && ` ${spoken} `.includes(` ${k} `);
+          });
+          if (leaks) {
+            const error = 'Não entregue o que está na sua corrente antes da revelação!';
+            socket.emit('room:toast', { kind: 'warning', text: error });
+            ack?.({ ok: false, error });
+            return;
+          }
+          this.pushChatMessage(room, {
+            id: crypto.randomUUID(),
+            type: 'chat',
+            senderHandle:
+              participant.role === 'spectator'
+                ? `${participant.handle} (Espectador)`
+                : participant.handle,
+            senderAvatar: participant.avatarId,
+            text,
+            timestamp: Date.now(),
+          });
+          ack?.({ ok: true });
+          return;
+        }
+
         const secretWord = round.secretWord;
         if (!secretWord) return;
+
+        // Eliminados na Sobrevivência conversam, mas não palpitam nem entregam a palavra
+        if (isOutOfRound(room, participant)) {
+          if (
+            validateGuess(text, secretWord) !== 'wrong' ||
+            normalizeAnswer(text).includes(normalizeAnswer(secretWord.term))
+          ) {
+            const error = 'Você foi eliminado e não pode mais enviar palpites.';
+            socket.emit('room:toast', { kind: 'warning', text: error });
+            ack?.({ ok: false, error });
+            return;
+          }
+          this.pushChatMessage(room, {
+            id: crypto.randomUUID(),
+            type: 'chat',
+            senderHandle: participant.handle,
+            senderAvatar: participant.avatarId,
+            text,
+            timestamp: Date.now(),
+          });
+          ack?.({ ok: true });
+          return;
+        }
+
         const isDrawer =
           round.drawerHandle === participant.handle || round.mode === 'all_draw';
 
@@ -872,8 +1036,8 @@ export class RoomManager {
           return;
         }
 
-        // Interpretation / Telephone mode: capture written interpretation instead of standard race
-        if (round.mode === 'interpretation' || round.mode === 'telephone') {
+        // Interpretation mode: capture written interpretation instead of standard race
+        if (round.mode === 'interpretation') {
           round.interpretations.set(participant.handle, text);
           participant.hasGuessedCurrentRound = true;
           socket.emit('room:toast', {
@@ -998,7 +1162,16 @@ export class RoomManager {
             }
           }
         }
-        this.broadcastRoomState(room);
+        // Só os números mudaram: não retransmite todos os desenhos a cada voto
+        const author = room.participants.get(sub.authorHandle);
+        this.io?.to(room.code).emit('round:vote_update', {
+          submissionId: sub.id,
+          votes: sub.votes,
+          authorHandle: sub.authorHandle,
+          score: author?.score,
+          roundScore: author?.roundScore,
+          teamScores: room.teamScores,
+        });
       }
     );
 
@@ -1236,6 +1409,12 @@ export class RoomManager {
         if (!room.round || (room.status !== 'drawing' && room.status !== 'choosing_word')) {
           return { ok: false, error: 'Não há palavra ativa para pular.' };
         }
+        if (room.round.telephone) {
+          return {
+            ok: false,
+            error: 'No Telefone sem Fio cada jogador tem sua palavra. Use "Reiniciar Rodada".',
+          };
+        }
         room.adminLogs.unshift(`${actor.handle} pulou a palavra da rodada.`);
         this.pushSystemMessage(room, `${actor.handle} pulou a palavra e sorteou uma nova.`);
         const nextWord = selectRandomWords({
@@ -1243,6 +1422,8 @@ export class RoomManager {
           difficulty:
             room.config.lab.enabled && room.config.lab.extremeWordsOnly
               ? 'extreme'
+              : room.round.mode === 'survival'
+              ? room.round.wordChoices[0]?.difficulty ?? room.config.difficulty
               : room.config.difficulty,
           count: 1,
           usedTerms: room.usedTerms,
@@ -1254,6 +1435,9 @@ export class RoomManager {
       case 'change_drawer': {
         if (room.status === 'lobby' || room.status === 'match_end') {
           return { ok: false, error: 'Inicie a partida antes de trocar o desenhista.' };
+        }
+        if (room.round && hasPrivateCanvases(room.round.mode)) {
+          return { ok: false, error: 'Neste modo todos desenham ao mesmo tempo.' };
         }
         room.adminLogs.unshift(`${actor.handle} avançou para o próximo desenhista.`);
         this.pushSystemMessage(room, `${actor.handle} transferiu o pincel para o próximo desenhista.`);
@@ -1340,6 +1524,7 @@ export class RoomManager {
   private startMatch(room: InternalRoom): void {
     this.clearRoomTimers(room);
     room.currentRoundNumber = 0;
+    room.survivalDuelRounds = 0;
     room.drawerQueueIndex = 0;
     room.strokes = [];
     room.usedTerms.clear();
@@ -1358,6 +1543,7 @@ export class RoomManager {
       p.hasGuessedCurrentRound = false;
       p.attemptsThisRound = 0;
       p.eliminatedInSurvival = false;
+      p.eliminatedAtRound = undefined;
       if (room.config.teamAssignment === 'auto' || !p.team) {
         p.team = idx % 2 === 0 ? 'coral' : 'turquesa';
       }
@@ -1370,7 +1556,7 @@ export class RoomManager {
     room.config.totalRounds = totalRounds;
 
     metric('matches.started', 1, { mode: room.config.mode });
-    this.pushSystemMessage(room, `A partida começou! Modo inicial: ${room.config.mode}.`);
+    this.pushSystemMessage(room, `A partida começou! Modo inicial: ${GAME_MODES_INFO[room.config.mode].name}.`);
     this.advanceToNextRound(room);
     this.emitLobbyDirectoryUpdate();
   }
@@ -1417,6 +1603,7 @@ export class RoomManager {
 
     room.currentRoundNumber += 1;
     if (room.currentRoundNumber > room.config.totalRounds) {
+      room.currentRoundNumber = room.config.totalRounds; // o histórico registra rodadas jogadas
       this.completeMatch(room);
       return;
     }
@@ -1443,6 +1630,37 @@ export class RoomManager {
         ];
     }
 
+    // Sobrevivência: com dois vivos, cada um desenha uma vez no duelo final e os pontos decidem
+    if (roundMode === 'survival') {
+      const connected = [...room.participants.values()].filter(
+        (p) => p.role !== 'spectator' && p.isConnected
+      );
+      const survivors = connected.filter((p) => !p.eliminatedInSurvival);
+      const someoneFell = connected.some((p) => p.eliminatedInSurvival);
+      const duelOver = survivors.length === 2 && room.survivalDuelRounds >= 2;
+      if (someoneFell && (survivors.length < 2 || duelOver)) {
+        if (!room.config.enableModeRotation) {
+          room.currentRoundNumber -= 1;
+          if (survivors.length === 1) {
+            this.pushSystemMessage(room, `${survivors[0].handle} é o último sobrevivente!`);
+          }
+          this.completeMatch(room);
+          return;
+        }
+        for (const p of room.participants.values()) p.eliminatedInSurvival = false;
+        room.survivalDuelRounds = 0;
+        this.pushSystemMessage(room, 'Nova chave de Sobrevivência: todos de volta à disputa!');
+      } else if (someoneFell && survivors.length === 2) {
+        room.survivalDuelRounds += 1;
+        if (room.survivalDuelRounds === 1) {
+          this.pushSystemMessage(
+            room,
+            `Duelo final: ${survivors[0].handle} contra ${survivors[1].handle}!`
+          );
+        }
+      }
+    }
+
     // Determine effective difficulty
     let roundDiff: Difficulty = room.config.difficulty;
     if (roundMode === 'survival') {
@@ -1465,15 +1683,27 @@ export class RoomManager {
     let drawerHandle: string | null = null;
     let activeTeam: TeamId | undefined;
     const eligibleDrawers = [...room.participants.values()].filter(
-      (p) => p.role !== 'spectator' && p.isConnected
+      (p) =>
+        p.role !== 'spectator' &&
+        p.isConnected &&
+        !(roundMode === 'survival' && p.eliminatedInSurvival)
     );
 
-    if (roundMode !== 'all_draw') {
+    if (!hasPrivateCanvases(roundMode)) {
       if (roundMode === 'teams') {
         activeTeam = room.currentRoundNumber % 2 === 1 ? 'coral' : 'turquesa';
         const teamMembers = eligibleDrawers.filter((p) => p.team === activeTeam);
         const pool = teamMembers.length > 0 ? teamMembers : eligibleDrawers;
         const chosen = pool[room.drawerQueueIndex % pool.length];
+        drawerHandle = chosen.handle;
+      } else if (roundMode === 'survival') {
+        // O grupo encolhe a cada rodada: passa o pincel para quem desenhou menos
+        const previous = room.round?.drawerHandle;
+        const chosen = [...eligibleDrawers].sort(
+          (a, b) =>
+            a.drawingsMadeInMatch - b.drawingsMadeInMatch ||
+            Number(a.handle === previous) - Number(b.handle === previous)
+        )[0];
         drawerHandle = chosen.handle;
       } else {
         const chosen = eligibleDrawers[room.drawerQueueIndex % eligibleDrawers.length];
@@ -1494,7 +1724,7 @@ export class RoomManager {
     const wordChoices = selectRandomWords({
       categories: room.config.categories,
       difficulty: roundDiff,
-      count: room.config.wordChoicesCount,
+      count: roundMode === 'telephone' ? eligibleDrawers.length : room.config.wordChoicesCount,
       usedTerms: room.usedTerms,
       extraWords: room.extraPackWords,
       dualCategoryMix: room.config.lab.enabled && room.config.lab.dualCategoryMix,
@@ -1518,6 +1748,8 @@ export class RoomManager {
       hadPerfectDrawing: false,
       redoStack: [],
       perPlayerStrokes: new Map(),
+      perPlayerRedo: new Map(),
+      telephone: null,
       interpretations: new Map(),
       submissions: [],
       submissionVoters: new Map(),
@@ -1532,6 +1764,20 @@ export class RoomManager {
     // In all_draw, immediately start with choice #0 so everyone draws right away!
     if (roundMode === 'all_draw') {
       this.beginDrawingPhaseWithWord(room, wordChoices[0]);
+      return;
+    }
+
+    if (roundMode === 'telephone') {
+      for (const w of wordChoices) room.usedTerms.add(w.term.toLowerCase());
+      room.round.telephone = createTelephoneGame(
+        eligibleDrawers.map((p) => p.handle),
+        wordChoices
+      );
+      this.pushSystemMessage(
+        room,
+        `Rodada ${room.round.roundNumber}/${room.round.totalRounds}: Telefone sem Fio com ${room.round.telephone.totalSteps} etapas!`
+      );
+      this.beginTelephoneStep(room);
       return;
     }
 
@@ -1640,7 +1886,6 @@ export class RoomManager {
       if (
         room.config.allowHints &&
         room.round.mode !== 'interpretation' &&
-        room.round.mode !== 'telephone' &&
         room.round.mode !== 'all_draw' &&
         elapsedSec > 0 &&
         elapsedSec % room.config.hintIntervalSec === 0
@@ -1652,6 +1897,169 @@ export class RoomManager {
     room.phaseTimer = setTimeout(() => {
       this.finishDrawingRound(room, 'timeout');
     }, durationSec * 1000);
+  }
+
+  private canEditPrivateCanvas(room: InternalRoom, handle: string): boolean {
+    const game = room.round?.telephone;
+    if (!game) return true;
+    return (
+      telephoneStepKind(game) === 'drawing' &&
+      game.order.includes(handle) &&
+      !game.submitted.has(handle)
+    );
+  }
+
+  private beginTelephoneStep(room: InternalRoom): void {
+    const round = room.round;
+    const game = round?.telephone;
+    if (!round || !game) return;
+    this.clearRoomTimers(room);
+
+    const kind = telephoneStepKind(game);
+    let durationSec = room.config.drawTimeOverrideSec || room.config.roundDurationSec;
+    if (room.config.lab.enabled && room.config.lab.tinyTimer) durationSec = Math.min(durationSec, 25);
+    if (kind === 'guess') durationSec = Math.max(15, Math.round(durationSec * 0.5));
+
+    round.perPlayerStrokes.clear();
+    round.perPlayerRedo.clear();
+    round.startedAt = Date.now();
+    round.endsAt = round.startedAt + durationSec * 1000;
+    room.status = 'drawing';
+
+    for (const handle of game.order) {
+      const p = room.participants.get(handle);
+      if (!p) continue;
+      p.hasGuessedCurrentRound = false;
+      if (kind === 'drawing') p.drawingsMadeInMatch += 1;
+    }
+
+    this.broadcastRoomState(room);
+    for (const handle of game.order) this.sendTelephoneTask(room, handle);
+
+    room.phaseTimer = setTimeout(() => this.closeTelephoneStep(room), durationSec * 1000);
+  }
+
+  private sendTelephoneTask(room: InternalRoom, handle: string): void {
+    const task = this.buildTelephoneTask(room, handle);
+    if (task) this.notifySocketsOfHandle(handle, 'telephone:task', task);
+  }
+
+  private buildTelephoneTask(room: InternalRoom, handle: string): TelephoneTaskDTO | null {
+    const game = room.round?.telephone;
+    if (!game || room.status !== 'drawing') return null;
+    const chain = chainForPlayer(game, handle);
+    if (!chain) return null;
+    const kind = telephoneStepKind(game);
+    return {
+      stepIndex: game.stepIndex,
+      totalSteps: game.totalSteps,
+      kind,
+      promptText: kind === 'drawing' ? latestText(chain) : undefined,
+      strokes: kind === 'guess' ? latestDrawing(chain)?.strokes ?? [] : undefined,
+      submitted: game.submitted.has(handle),
+    };
+  }
+
+  /** Avança se todos os jogadores conectados da etapa já entregaram. */
+  private advanceTelephoneIfReady(room: InternalRoom): boolean {
+    const game = room.round?.telephone;
+    if (!game || room.status !== 'drawing') return false;
+    const waiting = game.order.filter(
+      (h) => room.participants.get(h)?.isConnected && !game.submitted.has(h)
+    );
+    if (waiting.length > 0) return false;
+    this.closeTelephoneStep(room);
+    return true;
+  }
+
+  private closeTelephoneStep(room: InternalRoom): void {
+    const round = room.round;
+    const game = round?.telephone;
+    if (!round || !game || room.status !== 'drawing') return;
+    commitTelephoneStep(game, round.perPlayerStrokes);
+    const connected = game.order.filter((h) => room.participants.get(h)?.isConnected).length;
+    if (game.stepIndex >= game.totalSteps || connected < 2) {
+      this.finishTelephoneRound(room);
+      return;
+    }
+    this.beginTelephoneStep(room);
+  }
+
+  /**
+   * Pontua só na revelação, para o placar não entregar quem acertou no meio da corrente.
+   * Quem descreveu o que foi pedido pontua, e o autor do desenho também.
+   */
+  private scoreTelephoneChains(room: InternalRoom, game: TelephoneGame): void {
+    for (const chain of game.chains) {
+      let drawing: TelephoneStep | null = null;
+      for (const step of chain.steps) {
+        if (step.kind === 'drawing') {
+          if (!step.skipped) drawing = step;
+          continue;
+        }
+        const guesser = room.participants.get(step.authorHandle);
+        if (!drawing || step.skipped || !step.text || !guesser) continue;
+
+        const result = validateGuess(step.text, { ...chain.word, term: drawing.sourceText });
+        if (result === 'wrong') {
+          guesser.currentStreak = 0;
+          continue;
+        }
+        const points = Math.round(room.config.baseGuessPoints * (result === 'exact' ? 1 : 0.5));
+        guesser.score += points;
+        guesser.roundScore += points;
+        if (result === 'exact') {
+          guesser.wordsGuessedInMatch += 1;
+          guesser.currentStreak += 1;
+          guesser.bestMatchStreak = Math.max(guesser.bestMatchStreak, guesser.currentStreak);
+          const spent = room.guessTimeSumByHandle.get(guesser.handle) ?? 0;
+          room.guessTimeSumByHandle.set(guesser.handle, spent + (step.elapsedMs ?? 0));
+        }
+        const artist = room.participants.get(drawing.authorHandle);
+        if (artist) {
+          artist.score += room.config.drawerPointsPerHit;
+          artist.roundScore += room.config.drawerPointsPerHit;
+        }
+      }
+    }
+  }
+
+  private finishTelephoneRound(room: InternalRoom): void {
+    const round = room.round;
+    const game = round?.telephone;
+    if (!round || !game) return;
+    this.clearRoomTimers(room);
+    this.scoreTelephoneChains(room, game);
+
+    round.submissions = game.chains.flatMap((chain) =>
+      chain.steps
+        .filter((step) => !step.skipped)
+        .map((step) => ({
+          id: step.id,
+          authorHandle: step.authorHandle,
+          authorAvatar: room.participants.get(step.authorHandle)?.avatarId ?? 'pen-nib',
+          word: step.sourceText,
+          category: chain.word.category,
+          strokes: step.strokes,
+          interpretationText: step.text,
+          votes: { funny: 0, pretty: 0, creative: 0, hard: 0, best: 0 },
+        }))
+    );
+
+    if (round.submissions.length === 0) {
+      this.enterRoundEndIntermission(room, '', 'telephone');
+      return;
+    }
+
+    room.status = 'voting';
+    const revealMs = Math.min(75, 12 + game.chains.length * 8) * 1000;
+    round.endsAt = Date.now() + revealMs;
+    this.pushSystemMessage(room, 'Correntes reveladas! Vejam no que deu e votem nos destaques.');
+    this.broadcastRoomState(room);
+    room.phaseTimer = setTimeout(
+      () => this.enterRoundEndIntermission(room, '', 'telephone'),
+      revealMs
+    );
   }
 
   private revealNextHintOrLetter(room: InternalRoom, requestedByDrawer: boolean): void {
@@ -1775,7 +2183,8 @@ export class RoomManager {
       timestamp: Date.now(),
     });
 
-    if (room.config.scoringRule === 'first_only') {
+    // Na Sobrevivência todos precisam da chance de acertar para continuar vivos
+    if (room.config.scoringRule === 'first_only' && round.mode !== 'survival') {
       this.finishDrawingRound(room, 'first_guessed');
       return;
     }
@@ -1791,6 +2200,7 @@ export class RoomManager {
       (p) =>
         p.isConnected &&
         p.role !== 'spectator' &&
+        !isOutOfRound(room, p) &&
         p.handle !== round.drawerHandle
     );
     if (eligibleGuessers.length > 0 && eligibleGuessers.every((p) => p.hasGuessedCurrentRound)) {
@@ -1810,20 +2220,40 @@ export class RoomManager {
     if (!round) return;
     this.clearRoomTimers(room);
 
+    if (round.telephone) {
+      this.finishTelephoneRound(room);
+      return;
+    }
+
     // Reset streak for guessers who failed to guess this round
-    if (
-      round.mode !== 'all_draw' &&
-      round.mode !== 'interpretation' &&
-      round.mode !== 'telephone'
-    ) {
-      for (const p of room.participants.values()) {
-        if (p.role === 'spectator' || p.handle === round.drawerHandle) continue;
-        if (!p.hasGuessedCurrentRound) {
-          p.currentStreak = 0;
-          if (round.mode === 'survival' && round.roundNumber >= 2) {
-            p.eliminatedInSurvival = true;
-          }
+    if (round.mode !== 'all_draw' && round.mode !== 'interpretation') {
+      const guessers = [...room.participants.values()].filter(
+        (p) =>
+          p.role !== 'spectator' && p.handle !== round.drawerHandle && !isOutOfRound(room, p)
+      );
+      const eliminates =
+        round.mode === 'survival' &&
+        round.roundNumber >= 2 &&
+        reason !== 'drawer_disconnected' &&
+        guessers.some((p) => p.hasGuessedCurrentRound);
+      const fallen: string[] = [];
+      for (const p of guessers) {
+        if (p.hasGuessedCurrentRound) continue;
+        p.currentStreak = 0;
+        if (eliminates) {
+          p.eliminatedInSurvival = true;
+          p.eliminatedAtRound = round.roundNumber;
+          fallen.push(p.handle);
         }
+      }
+      if (fallen.length > 0) {
+        this.pushSystemMessage(room, `Eliminado(s) nesta rodada: ${fallen.join(', ')}.`);
+      } else if (
+        round.mode === 'survival' &&
+        round.roundNumber >= 2 &&
+        !guessers.some((p) => p.hasGuessedCurrentRound)
+      ) {
+        this.pushSystemMessage(room, 'Ninguém acertou, então ninguém foi eliminado.');
       }
     }
 
@@ -1846,7 +2276,7 @@ export class RoomManager {
           votes: { funny: 0, pretty: 0, creative: 0, hard: 0, best: 0 },
         });
       }
-    } else if (round.mode === 'interpretation' || round.mode === 'telephone') {
+    } else if (round.mode === 'interpretation') {
       if (round.drawerHandle && room.strokes.length > 0) {
         const drawerPart = room.participants.get(round.drawerHandle);
         submissions.push({
@@ -1887,11 +2317,9 @@ export class RoomManager {
 
     round.submissions = submissions;
 
-    // If all_draw / interpretation / telephone and we have submissions, run a 14s voting phase first
+    // If all_draw / interpretation and we have submissions, run a 14s voting phase first
     if (
-      (round.mode === 'all_draw' ||
-        round.mode === 'interpretation' ||
-        round.mode === 'telephone') &&
+      (round.mode === 'all_draw' || round.mode === 'interpretation') &&
       submissions.length > 0
     ) {
       room.status = 'voting';
@@ -1923,7 +2351,9 @@ export class RoomManager {
     room.round.endsAt = Date.now() + waitSec * 1000;
 
     const reasonText =
-      reason === 'all_guessed'
+      reason === 'telephone'
+        ? 'Fim da rodada de Telefone sem Fio!'
+        : reason === 'all_guessed'
         ? `Todos acertaram! A palavra era "${wordTerm}".`
         : `Fim da rodada! A palavra secreta era "${wordTerm}".`;
     this.pushSystemMessage(room, reasonText);
@@ -1949,7 +2379,14 @@ export class RoomManager {
 
     const players = [...room.participants.values()]
       .filter((p) => p.role !== 'spectator')
-      .sort((a, b) => b.score - a.score || b.wordsGuessedInMatch - a.wordsGuessedInMatch);
+      .sort(
+        (a, b) =>
+          (room.config.mode === 'survival' && !room.config.enableModeRotation
+            ? survivalRank(b) - survivalRank(a)
+            : 0) ||
+          b.score - a.score ||
+          b.wordsGuessedInMatch - a.wordsGuessedInMatch
+      );
 
     const winnerHandle = players[0]?.handle ?? null;
     let teamWinner: TeamId | null = null;
@@ -2049,7 +2486,7 @@ export class RoomManager {
       room.round?.drawerHandle === handle
     ) {
       this.finishDrawingRound(room, 'drawer_disconnected');
-    } else {
+    } else if (!this.advanceTelephoneIfReady(room)) {
       this.broadcastRoomState(room);
     }
     this.emitLobbyDirectoryUpdate();
@@ -2143,7 +2580,7 @@ export class RoomManager {
     this.io?.to(room.code).emit('chat:message', msg);
   }
 
-  private toPublicRoomState(room: InternalRoom, _viewerHandle?: string): RoomStateDTO {
+  private toPublicRoomState(room: InternalRoom, viewerHandle?: string): RoomStateDTO {
     let publicRound: ActiveRoundPublicState | null = null;
     if (room.round) {
       const r = room.round;
@@ -2181,6 +2618,28 @@ export class RoomManager {
         startedAt: r.startedAt,
         endsAt: r.endsAt,
         serverNow: Date.now(),
+        ...(r.telephone
+          ? {
+              telephoneStepIndex: Math.min(r.telephone.stepIndex, r.telephone.totalSteps - 1),
+              telephoneTotalSteps: r.telephone.totalSteps,
+              telephoneStepKind: telephoneStepKind(r.telephone),
+              // As correntes só saem do servidor depois da última etapa
+              telephoneChains:
+                room.status === 'voting' || room.status === 'round_end'
+                  ? r.telephone.chains.map((c) => ({
+                      id: c.id,
+                      ownerHandle: c.ownerHandle,
+                      originalWord: c.word.term,
+                      steps: c.steps.map((st) => ({
+                        submissionId: st.skipped ? null : st.id,
+                        authorHandle: st.authorHandle,
+                        kind: st.kind,
+                        skipped: st.skipped,
+                      })),
+                    }))
+                  : undefined,
+            }
+          : {}),
         submissionsForVoting:
           room.status === 'voting' || room.status === 'round_end' ? r.submissions : [],
         nextThemeOptions: r.nextThemeOptions,
@@ -2210,7 +2669,10 @@ export class RoomManager {
       teamScores: room.teamScores,
       messages: room.messages.slice(-60),
       round: publicRound,
-      strokes: room.strokes,
+      strokes:
+        viewerHandle && room.round && hasPrivateCanvases(room.round.mode)
+          ? room.round.perPlayerStrokes.get(viewerHandle) ?? []
+          : room.strokes,
       voteKick: room.voteKick
         ? {
             targetHandle: room.voteKick.targetHandle,
@@ -2228,6 +2690,11 @@ export class RoomManager {
     handle: string
   ): void {
     if (!room.round) return;
+    const task = this.buildTelephoneTask(room, handle);
+    if (task) {
+      socket.emit('telephone:task', task);
+      return;
+    }
     if (room.status === 'choosing_word' && room.round.drawerHandle === handle) {
       socket.emit('round:word_choices', {
         choices: room.round.wordChoices.map((w) => ({
